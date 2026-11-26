@@ -82,5 +82,5 @@ Remotion 整片渲染在本机会随机丢帧，所以由 `make.py` 出片：帧
 ## 6. 声音
 
 - BGM：Mixkit Stock Music Free License。企业版 `house-vibez.mp3`（技能自带曲库），节拍网格由 `beat.py` 拟合。业主版原用 `tonight-hiphop.mp3`，用户认为太跳脱，2026-11-26 换成柔和钢琴曲 “Piano Reflections”（Ahjay Stelino，https://assets.mixkit.co/music/22/22.mp3，`public/audio/bgm-owner-piano.mp3`）；口播版用木吉他 “Walking in the Park”（Diego Nava，https://assets.mixkit.co/music/529/529.mp3，`public/audio/bgm-owner-guitar.mp3`），用户对比钢琴 / 木吉他 / Lo-fi 与两个音色后选定。两首都不卡拍，切点沿用原网格。
-- 业主版口播：用户 2026-11-26 要求加口播，脚本与生成方式见 `voiceover-owner.md`；Fish Audio TTS，音色 a；另出 `-vo`（口播 + 木吉他）/ `-vo-nobgm` 两版，原有无口播两版（钢琴）保留。
+- 业主版口播：用户 2026-11-26 要求加口播，脚本与生成方式见 `voiceover-owner.md`；Fish Audio TTS，音色 a；另出 `-vo`（口播 + 木吉他）/ `-vo-nobgm` 两版，原有无口播两版（钢琴）保留；用户要求补出 `-guitar`（只有木吉他、无口播）。无口播时配乐提高 4 dB（约 −16 LUFS），口播版配乐不变。
 - SFX：Freesound CC0，共 9 条，来源见 `public/audio/sfx/audio-manifest.json` 与 `FREESOUND-CREDITS.md`；钉帧表 `E_SFX` / `O_SFX` 全部相对镜头起点。

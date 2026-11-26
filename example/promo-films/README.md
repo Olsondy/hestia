@@ -35,6 +35,7 @@ styleframes/  已确认的风格帧
    python3 make.py Enterprise hestia-enterprise         # hestia-enterprise(.mp4|-nobgm.mp4)
    python3 make.py Owner hestia-owner                   # 无口播两版（钢琴）
    python3 make.py Owner hestia-owner --audio-only --vo # 口播两版（木吉他），沿用上一步的画面
+   python3 make.py Owner hestia-owner --audio-only --guitar # 无口播、只有木吉他配乐
    ```
 4. 口播重新生成：在仓库根目录的 `.tmp/fish-env.md`（已被 git 忽略）写入 Fish Audio API key，然后 `python3 tts.py a`。
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deliverable build for one film: render frames once, scan for dropped frames, re-render the bad ones, then encode two files from the
 same frames (with and without music). usage: make.py <Enterprise|Owner> <basename> [--keep] [--audio-only] [--vo]   e.g. make.py Owner hestia-owner
---vo writes the voice-over pair instead: <basename>-vo (voice + music) and <basename>-vo-nobgm (voice + SFX).
+--guitar writes <basename>-guitar (guitar music, no voice) instead. --vo writes the voice-over pair instead: <basename>-vo (voice + music) and <basename>-vo-nobgm (voice + SFX).
 --compare (Owner only) writes out/compare/<basename>-<music>-<voice>.mp4 for every music × voice pair, picture kept (--voices=b limits the voices).
 --audio-only keeps the picture of the existing out/<basename>.mp4 (stream copy) and only re-renders and re-muxes the sound."""
 import array, glob, json, os, re, shutil, subprocess, sys
@@ -38,11 +38,19 @@ def scan(t):
             if inner > 3.0 and inner > 2.5 * edge + 1.0: bad.update(range(i, i + k))
     return sorted(bad)
 
-VARIANTS = (('-vo', 'props-vo.json'), ('-vo-nobgm', 'props-vo-nobgm.json')) if '--vo' in sys.argv else (('', None), ('-nobgm', 'props-nobgm.json'))
+VARIANTS = ((('-vo', 'props-vo.json'), ('-vo-nobgm', 'props-vo-nobgm.json')) if '--vo' in sys.argv
+            else (('-guitar', 'props-guitar.json'),) if '--guitar' in sys.argv
+            else (('', None), ('-nobgm', 'props-nobgm.json')))
+
+def picture_source():
+    """Every variant carries the same picture, so any existing one will do."""
+    for suffix in ('', '-nobgm', '-vo', '-vo-nobgm', '-guitar'):
+        if os.path.exists(f'out/{base}{suffix}.mp4'): return f'out/{base}{suffix}.mp4'
+    sys.exit(f'no out/{base}*.mp4 to take the picture from; run a full build first')
 
 def mux_audio_only():
     video = f'out/{base}.video.mp4'
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'out/{base}.mp4', '-map', '0:v', '-c', 'copy', video], check=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', picture_source(), '-map', '0:v', '-c', 'copy', video], check=True)
     for name, props in ((base + suffix, props) for suffix, props in VARIANTS):
         wav = f'out/{name}.wav'
         remotion('render', 'src/index.ts', comp, wav, *([f'--props={props}'] if props else []))
@@ -54,7 +62,7 @@ def mux_audio_only():
 def compare():
     os.makedirs('out/compare', exist_ok=True)
     video = f'out/{base}.video.mp4'
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'out/{base}.mp4', '-map', '0:v', '-c', 'copy', video], check=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', picture_source(), '-map', '0:v', '-c', 'copy', video], check=True)
     for music in ('piano', 'guitar'):
         for voice in next((a.split('=')[1].split(',') for a in sys.argv if a.startswith('--voices=')), ['a', 'b']):
             name = f'out/compare/{base}-{music}-{voice}'

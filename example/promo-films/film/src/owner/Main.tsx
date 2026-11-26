@@ -46,6 +46,8 @@ export const O_MUSIC = {
   guitar: { src: 'audio/bgm-owner-guitar.mp3', volume: 0.5, trimBefore: 0 }, // "Walking in the Park", Diego Nava
 };
 export type OwnerMusic = keyof typeof O_MUSIC;
+/** Without a voice-over the music carries the film alone: +4 dB, so the mix sits near −16 LUFS like the voice-over cut. */
+const MUSIC_ALONE = 1.6;
 export const O_BGM = O_MUSIC.piano; // without voice-over; the voice-over cut uses guitar (props-vo.json), chosen by the user
 
 // Voice-over (Fish Audio TTS via tts.py; script in voiceover-owner.md). Timing is measured from the clips by tts.py: line 1 is split at
@@ -61,6 +63,6 @@ export const OwnerMain: React.FC<{ bgm?: boolean; voice?: boolean | string; musi
     {O_SHOTS.map((s) => (
       <Sequence key={s.id} from={s.from} durationInFrames={s.duration} name={s.label}><s.component /></Sequence>
     ))}
-    <AudioLayer sfx={O_SFX} bgm={bgm ? O_MUSIC[music] : null} total={O_TOTAL} vo={voice ? voFor(voice === true ? 'a' : voice) : []} />
+    <AudioLayer sfx={O_SFX} bgm={bgm ? (voice ? O_MUSIC[music] : { ...O_MUSIC[music], volume: O_MUSIC[music].volume * MUSIC_ALONE }) : null} total={O_TOTAL} vo={voice ? voFor(voice === true ? 'a' : voice) : []} />
   </AbsoluteFill>
 );

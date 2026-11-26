@@ -76,6 +76,7 @@ apps/web/                        Next.js app: site entry, client app, enterprise
 apps/worker/                     Workers for model calls, rendering and floor plan conversion
 packages/                        Shared contracts, domain services and scene runtime
 example/prototypes/projects/     Workbench prototype (sources in src/, build output included)
+example/promo-films/             Promo video sources (Remotion), see its README
 assets/fonts/tsanger-yuyang/     Tsanger YuYang font and its license notice
 scripts/                         Build, local setup, migration and validation scripts
 docs/                            Product scope, architecture, decisions and validation records

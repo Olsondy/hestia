@@ -50,3 +50,15 @@
 - 曾用于建筑展馆版无衬线标题、家居杂志版中文衬线标题；2026-10-25 按用户指定替换为仓耳渔阳体，当前构建不再使用这些历史子集。
 
 模型和纹理由项目代码生成，当前没有外部商业家具资产库。工作台标题字体随仓库提供。
+
+## 宣传片音乐与音效（`docs/assets/video/`、`example/promo-films/`）
+
+- 配乐：Mixkit Stock Music Free License（https://mixkit.co/license/#musicFree），可商用、免署名，不允许单独再分发，仓库只保存下载地址。企业版 “House Vibez”（Lily J）；业主版 “Piano Reflections”（Ahjay Stelino）、口播版 “Walking in the Park”（Diego Nava）。
+- 音效：Freesound 上以 CC0 发布的 9 条音效，逐条来源见 `example/promo-films/film/public/audio/sfx/FREESOUND-CREDITS.md`。
+- 业主版口播：Fish Audio TTS 生成。
+
+## video-shotcraft（宣传片镜头与工具件）
+
+- 项目：https://github.com/Vincentwei1021/video-shotcraft ；来源提交：`6700db2ba80572ebc777b99d72049679fed9840c`。
+- 许可：Apache-2.0，Copyright 2026 Wei Yihao；完整条款见 `example/promo-films/LICENSE-video-shotcraft.txt`。
+- 使用内容：`example/promo-films/film/src/fx/Polish.tsx`、`Look.tsx` 原样复制自上游 `demos/_fixtures/`；`src/enterprise/`、`src/owner/` 下各镜头改编自上游对应的镜头卡 demo，文件头注明来源卡与改动。

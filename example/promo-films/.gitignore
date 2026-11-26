@@ -1,0 +1,10 @@
+# Captures, downloaded music, copied fonts and renders are regenerated locally (see README.md); only sources and small assets are kept.
+film/node_modules/
+film/out/
+film/public/tex/
+film/public/fonts/
+film/public/audio/bgm-*.mp3
+capture/shots/
+directions/
+styleframes/*
+!styleframes/sheet.png

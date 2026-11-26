@@ -74,6 +74,7 @@ apps/web/                        Next.js 应用：官网入口、客户端、企
 apps/worker/                     模型调用、出图与图纸转换 Worker
 packages/                        共享契约、领域服务与场景运行时
 example/prototypes/projects/     工作台原型（源码在 src/，含构建产物）
+example/promo-films/             宣传片源码（Remotion），见目录内 README
 assets/fonts/tsanger-yuyang/     仓耳渔阳体字体与授权声明
 scripts/                         构建、本地环境、迁移与验证脚本
 docs/                            产品范围、架构、决策与验收记录

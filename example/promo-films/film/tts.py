@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Owner voice-over via Fish Audio. Reads the API key from <repo>/.tmp/fish-env.md (first sk-fish-… token) and never prints it.
+"""Owner voice-over via Fish Audio. Reads FISH_AUDIO_API_KEY from the environment or <repo>/.env and never prints it.
 usage: tts.py <voice> [--timing-only] [index ...]   voice = a | b (see VOICES)
 Writes public/audio/vo/<voice>/owner-<n>.mp3, levels the voice to −14 LUFS, then measures every clip and rewrites src/owner/voTiming.ts for all voices."""
 import json, math, os, re, subprocess, sys, urllib.request
@@ -16,8 +16,17 @@ LINES = [
 ]
 VO = os.path.join(HERE, 'public/audio/vo')
 
+def api_key():
+    key = os.environ.get('FISH_AUDIO_API_KEY')
+    if not key and os.path.exists(os.path.join(ROOT, '.env')):
+        m = re.search(r'^FISH_AUDIO_API_KEY=(.+)$', open(os.path.join(ROOT, '.env')).read(), re.M)
+        key = m and m.group(1).strip().strip('"\'')
+    if not key:
+        sys.exit('FISH_AUDIO_API_KEY is not set (environment or repo .env)')
+    return key
+
 def synth(voice, i):
-    key = re.search(r'sk-fish-[\w-]+', open(os.path.join(ROOT, '.tmp/fish-env.md')).read()).group(0)
+    key = api_key()
     body = json.dumps({'text': LINES[i], 'reference_id': VOICES[voice], 'format': 'mp3', 'mp3_bitrate': 192, 'normalize': True}).encode()
     req = urllib.request.Request('https://api.fish.audio/v1/tts', body, {'Authorization': f'Bearer {key}', 'Content-Type': 'application/json', 'model': MODEL})
     try:

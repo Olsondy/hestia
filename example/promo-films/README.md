@@ -37,7 +37,7 @@ styleframes/  已确认的风格帧
    python3 make.py Owner hestia-owner --audio-only --vo # 口播两版（木吉他），沿用上一步的画面
    python3 make.py Owner hestia-owner --audio-only --guitar # 无口播、只有木吉他配乐
    ```
-4. 口播重新生成：在仓库根目录的 `.tmp/fish-env.md`（已被 git 忽略）写入 Fish Audio API key，然后 `python3 tts.py a`。
+4. 口播重新生成：在仓库根目录 `.env` 里设置 `FISH_AUDIO_API_KEY`，然后 `python3 tts.py a`。
 
 macOS 12 上 Remotion 自带的 ffmpeg / ffprobe 无法启动，需要换成系统的 ffmpeg；整片渲染会随机丢帧，所以出片一律走 `make.py`。
 

@@ -19,7 +19,7 @@
 
 ## 生成与混音
 
-- TTS：Fish Audio（模型 `s2.1-pro-free`）。音色 a = `ca2bd706599946788574e9e6d871a028`，音色 b = `6c00df1938fd4f5488423e8f3ad7a150`。`python3 tts.py <a|b> [序号…]` 重生成到 `public/audio/vo/<音色>/`，并按实测时长重写 `src/owner/voTiming.ts`；密钥只从仓库根目录 `.tmp/fish-env.md` 读取，不入库。音色 b 第 1 句首次生成出现 47 秒的异常长音频，已重生成。
+- TTS：Fish Audio（模型 `s2.1-pro-free`）。音色 a = `ca2bd706599946788574e9e6d871a028`，音色 b = `6c00df1938fd4f5488423e8f3ad7a150`。`python3 tts.py <a|b> [序号…]` 重生成到 `public/audio/vo/<音色>/`，并按实测时长重写 `src/owner/voTiming.ts`；密钥从环境变量或仓库根目录 `.env` 的 `FISH_AUDIO_API_KEY` 读取，不入库。音色 b 第 1 句首次生成出现 47 秒的异常长音频，已重生成。
 - 第 2 句在中间停顿处切成两段：前半句落在点房间时，“再去卧室转一圈”落在点老人房那一下。实际位置见 `src/owner/voTiming.ts`。
 - 说话段 BGM 压低 8 dB（提前 6 帧压下，说完 10 帧回升）；音效不变。
 - 定稿（用户 2026-11-26 对比 3 首配乐 × 2 个音色后选定）：音色 a + 木吉他 `guitar` Walking in the Park。无口播版仍用钢琴 `piano`。对比时淘汰的音色 b 与 Lo-fi 素材已删除。对比版：`python3 make.py Owner hestia-owner --compare` → `out/compare/hestia-owner-<配乐>-<音色>.mp4`。

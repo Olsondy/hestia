@@ -5,7 +5,7 @@ import { hestiaAuthUser, workspaceMembers, workspaces, workspaceTypes } from '..
 import { DomainError, idSchema } from '../../contracts/src/project';
 import { createWorkspaceSchema, setMemberSchema, updateMemberSchema, workspaceSlugSchema,
   type WorkspaceMember, type WorkspaceView } from '../../contracts/src/workspaces';
-import { actorOf, type Principal } from './access';
+import { actorOf, supportOf, type Principal } from './access';
 
 const notFound = () => new DomainError('NOT_FOUND', '工作空间不存在。', 404);
 const forbidden = () => new DomainError('FORBIDDEN', '只有工作空间管理员可以管理成员。', 403);
@@ -15,6 +15,18 @@ const selectWorkspace = (tx: Database) => tx.select({ id: workspaces.id, kind: w
 type WorkspaceRow = Awaited<ReturnType<typeof selectWorkspace>>[number];
 const view = ({ personalUserId, ...row }: WorkspaceRow): WorkspaceView => ({ ...row, personal: personalUserId !== null });
 const member = (workspaceId: string, userId: string) => and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId));
+/**
+ * AM06: the enterprise as its 平台支持 visitor sees it — admin-level reads, marked `support`. Not a membership: the
+ * visitor never appears among the members, and every write handler refuses it before reaching a service.
+ */
+async function supportView(tx: Database, principal: Principal, where: { id: string } | { slug: string }): Promise<WorkspaceView | null> {
+  const support = supportOf(principal);
+  if (!support) return null;
+  const [row] = await tx.select({ id: workspaces.id, kind: workspaces.kind, name: workspaces.name, slug: workspaces.slug, personalUserId: workspaces.personalUserId,
+    usagePolicy: workspaceTypes.usagePolicy, maxMembers: workspaceTypes.maxMembers }).from(workspaces).innerJoin(workspaceTypes, eq(workspaceTypes.kind, workspaces.kind))
+    .where(and(eq(workspaces.id, support), 'id' in where ? eq(workspaces.id, where.id) : eq(workspaces.slug, where.slug)));
+  return row ? { ...view({ ...row, role: 'admin' }), support: true } : null;
+}
 
 /** Idempotent; runs inside the caller's transaction so a new account and its workspace commit together. */
 export async function ensurePersonalWorkspace(client: PoolClient, userId: string): Promise<string> {
@@ -55,6 +67,7 @@ export async function listWorkspaces(principal: Principal): Promise<WorkspaceVie
 async function membership(tx: Database, principal: Principal, workspaceId: string, lock = false) {
   const userId = actorOf(principal), id = idSchema.safeParse(workspaceId);
   if (!id.success) throw notFound();
+  if (supportOf(principal)) throw notFound();
   // Lock the workspace row first so concurrent member changes serialize (last-admin and size limits).
   if (lock && !(await tx.select({ one: sql`1` }).from(workspaces).where(eq(workspaces.id, id.data)).for('update')).length) throw notFound();
   const [row] = await selectWorkspace(tx).where(and(eq(workspaces.id, id.data), eq(workspaceMembers.userId, userId)));
@@ -63,6 +76,11 @@ async function membership(tx: Database, principal: Principal, workspaceId: strin
 }
 
 export async function getWorkspace(principal: Principal, workspaceId: string): Promise<WorkspaceView> {
+  if (supportOf(principal)) {
+    const id = idSchema.safeParse(workspaceId), seen = id.success ? await supportView(db, principal, { id: id.data }) : null;
+    if (!seen) throw notFound();
+    return seen;
+  }
   return view(await transaction((_client, tx) => membership(tx, principal, workspaceId)));
 }
 
@@ -74,6 +92,7 @@ export async function memberWorkspaceBySlug(principal: Principal, slug: string):
   const userId = actorOf(principal), parsed = workspaceSlugSchema.safeParse(slug);
   const denied = () => new DomainError('NOT_A_MEMBER', '这个账号不是本企业的成员。', 403);
   if (!parsed.success) throw denied();
+  if (supportOf(principal)) { const seen = await supportView(db, principal, { slug: parsed.data }); if (seen) return seen; throw denied(); }
   const [row] = await selectWorkspace(db).where(and(eq(workspaces.slug, parsed.data), eq(workspaceMembers.userId, userId)));
   if (!row) throw denied();
   return view(row);

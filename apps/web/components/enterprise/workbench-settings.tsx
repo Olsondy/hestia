@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ClientError } from '../client/client-api';
-import { Shell, useWorkbench } from './workbench-app';
+import { Shell, useWorkbench, roProps } from './workbench-app';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { MonthTools, UsageTable, type UsageReport } from '../admin/admin-usage';
 
@@ -26,16 +26,43 @@ export function SettingsView({ tab }: { tab: string }) {
   const { workspace } = useWorkbench();
   if (workspace.role !== 'admin') return <Shell nav="settings"><div className="page"><div className="empty"><b>只有企业管理员可以查看设置</b>需要启用模型或查看用量，请联系企业管理员。</div></div></Shell>;
   return <Shell nav="settings"><div className="page">
-    <header className="page__head"><div><h1 className="page__title">企业设置</h1><p className="page__sub">只有企业管理员能看到这里。</p></div></header>
+    <header className="page__head"><div><h1 className="page__title">企业设置</h1><p className="page__sub">{workspace.support ? '平台支持只读查看，不能修改。' : '只有企业管理员能看到这里。'}</p></div></header>
     <div className="list-tools"><SettingsNav tab={tab}/></div>
-    {tab === 'models' ? <ModelsSettings/> : tab === 'usage' ? <UsageSettings/> : <div className="empty"><b>找不到这个页面</b>请从「模型」进入。</div>}
+    {tab === 'models' ? <ModelsSettings/> : tab === 'usage' ? <UsageSettings/> : tab === 'access' ? <AccessLog/> : <div className="empty"><b>找不到这个页面</b>请从「模型」进入。</div>}
   </div></Shell>;
 }
 
 function SettingsNav({ tab }: { tab: string }) {
   const { base, go } = useWorkbench();
-  return <div className="segmented segmented--fit" role="tablist" aria-label="设置">{[['models', '模型'], ['usage', '用量']].map(([key, label]) =>
+  return <div className="segmented segmented--fit" role="tablist" aria-label="设置">{[['models', '模型'], ['usage', '用量'], ['access', '访问记录']].map(([key, label]) =>
     <button type="button" key={key} role="tab" aria-selected={tab === key} aria-pressed={tab === key} onClick={() => go(`${base}/settings/${key}`)}>{label}</button>)}</div>;
+}
+
+type SupportVisit = { id: string; actor: string; startedAt: string; lastSeenAt: string; pages: { path: string; at: string }[] };
+const when = (iso: string) => new Date(iso).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+/** Workbench paths as page names: /w → 今日, /w/leads/<id> → 线索详情 … */
+function pageName(path: string) {
+  const [, , first, second, third] = path.split('/');
+  if (!first) return '今日';
+  if (first === 'leads') return second ? (third === 'assist' ? '整理图纸' : '线索详情') : '线索';
+  if (first === 'settings') return `企业设置 · ${second === 'usage' ? '用量' : second === 'access' ? '访问记录' : '模型'}`;
+  return ({ new: '预置方案', stones: '石材与软装', login: '登录' } as Record<string, string>)[first] ?? path;
+}
+/** 访问记录 (AM06): each time our 平台支持 looked into this workbench, with the pages opened. */
+function AccessLog() {
+  const { workspace } = useWorkbench();
+  const visits = useQuery({ queryKey: ['support-visits', workspace.id], queryFn: () => request<{ visits: SupportVisit[] }>('GET', `/api/workspaces/${workspace.id}/support-visits`).then(r => r.visits) });
+  if (visits.error) return <div className="empty"><b>暂时无法读取访问记录</b>{(visits.error as Error).message}</div>;
+  if (!visits.data) return <p className="page-loading">正在读取…</p>;
+  return <section className="panel"><div className="panel__head"><h2 className="panel__title">平台支持访问记录</h2><span className="small muted num">{visits.data.length} 次</span></div><div className="panel__body">
+    {visits.data.length ? <ol className="feed">{visits.data.map(visit => {
+      const pages = visit.pages.map(p => pageName(p.path)).filter((name, i, all) => name !== all[i - 1]);
+      return <li key={visit.id}><time dateTime={visit.startedAt}>{when(visit.startedAt)}</time>
+        <span><b>{visit.actor}</b> 以平台支持身份只读进入{visit.lastSeenAt !== visit.startedAt ? `，最后操作 ${when(visit.lastSeenAt)}` : ''}
+          {pages.length > 0 && <small className="muted" style={{ display: 'block' }}>看过：{pages.join('、')}</small>}</span></li>;
+    })}</ol> : <div className="empty"><b>还没有访问记录</b>我方平台支持只读进入本企业工作台时，会记录在这里。</div>}
+    <p className="small muted" style={{ marginTop: 12 }}>平台支持用于排查企业反馈的问题，只能查看、不能修改；每次进入都会记录。</p>
+  </div></section>;
 }
 
 function UsageSettings() {
@@ -52,7 +79,7 @@ function UsageSettings() {
 }
 
 function ModelsSettings() {
-  const { workspace } = useWorkbench(), queries = useQueryClient(), key = ['enterprise-models', workspace.id];
+  const { workspace } = useWorkbench(), queries = useQueryClient(), key = ['enterprise-models', workspace.id], ro = !!workspace.support;
   const models = useQuery({ queryKey: key, queryFn: () => enterpriseModelsOf(workspace.id) });
   const [notice, setNotice] = useState<string | null>(null);
   const change = useMutation({
@@ -74,8 +101,8 @@ function ModelsSettings() {
             {model.availability === 'platform_disabled' && <span className="tag tag--act">平台已停用</span>}{model.availability === 'not_ready' && <span className="tag tag--act">暂不可用</span>}
             <small><span className="mono">{model.modelId}</span>{model.description ? ` · ${model.description}` : ''}</small></div>
           <div className="model-row__actions">
-            {model.enabled && !isDefault && !off && <button className="btn btn--secondary btn--sm" disabled={change.isPending} onClick={() => change.mutate({ id: model.id, body: { isDefault: true } })}>设为默认</button>}
-            <button type="button" className="switch" role="switch" aria-checked={model.enabled && !off} aria-label={`启用「${model.name}」`} disabled={off || change.isPending}
+            {model.enabled && !isDefault && !off && <button className="btn btn--secondary btn--sm" disabled={ro || change.isPending} {...roProps(ro)} onClick={() => change.mutate({ id: model.id, body: { isDefault: true } })}>设为默认</button>}
+            <button type="button" className="switch" role="switch" aria-checked={model.enabled && !off} aria-label={`启用「${model.name}」`} disabled={ro || off || change.isPending} {...roProps(ro)}
               onClick={() => change.mutate({ id: model.id, body: { enabled: !model.enabled } })}><i/></button>
           </div></li>;
       })}</ul> : <div className="empty"><b>还没有开通模型</b>请联系我方开通，开通后会出现在这里。</div>}

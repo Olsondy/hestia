@@ -168,13 +168,14 @@ export async function appendConversationInput(principal: Principal, projectId: s
 }
 export async function getTask(principal: Principal, projectId: string, taskId: string) {
   const [row] = await db.select().from(designTasks).where(and(eq(designTasks.id, idSchema.parse(taskId)), eq(designTasks.projectId, idSchema.parse(projectId)),
-    canAccessProject(designTasks.projectId, owner(principal))));
+    canAccessProject(designTasks.projectId, principal)));
   if (!row) throw notFound();
   return taskView(taskRow(row));
 }
 export async function listTasks(principal: Principal, projectId: string) {
-  const userId = owner(principal), id = idSchema.parse(projectId);
-  if (!(await db.select(one).from(projects).where(and(eq(projects.id, id), canAccessProject(projects.id, userId)))).length) throw notFound();
+  owner(principal);
+  const id = idSchema.parse(projectId);
+  if (!(await db.select(one).from(projects).where(and(eq(projects.id, id), canAccessProject(projects.id, principal)))).length) throw notFound();
   const rows = await db.select().from(designTasks).where(eq(designTasks.projectId, id)).orderBy(desc(designTasks.createdAt)).limit(20);
   return rows.map(row => taskView(taskRow(row)));
 }

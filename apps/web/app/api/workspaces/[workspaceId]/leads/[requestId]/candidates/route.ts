@@ -1,5 +1,5 @@
 import { listSchemeCandidates } from '../../../../../../../../../packages/finish-requests/src/agent';
-import { endpoint, principal } from '../../../../../../../lib/server';
+import { endpoint, reader } from '../../../../../../../lib/server';
 import { workspaceParams } from '../../../../../../../lib/host';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -7,6 +7,6 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request, context: { params: Promise<{ workspaceId: string; requestId: string }> }) {
   return endpoint(async () => {
     const { workspaceId, requestId } = await workspaceParams(request, context.params);
-    return { candidates: await listSchemeCandidates(await principal(request), workspaceId, requestId) };
+    return { candidates: await listSchemeCandidates(await reader(request), workspaceId, requestId) };
   });
 }

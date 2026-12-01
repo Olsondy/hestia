@@ -121,7 +121,7 @@ export function AgentPanel({ lead, shown, onClose, onShow }: { lead: LeadView; s
     onError: error => { if (error instanceof ClientError && error.code === 'REVISION_CONFLICT') { attempt.current = null; void queries.invalidateQueries({ queryKey: ['leads', workspace.id] }); } },
   });
   const uncertain = send.error instanceof ClientError && (send.error.code === 'NETWORK_ERROR' || send.error.status >= 500);
-  const running = busy(latest) || send.isPending, off = running || block === 'none' || block === 'quota';
+  const ro = !!workspace.support, running = busy(latest) || send.isPending, off = ro || running || block === 'none' || block === 'quota';
   const submit = (event: FormEvent | null, value = text) => { event?.preventDefault(); const message = value.trim(); if (!message || off) return; if (value !== text) attempt.current = null; send.mutate(message); };
   const modelName = (task: TaskView) => { const id = (task.conversation as { configuration?: { model?: string } } | undefined)?.configuration?.model;
     return models.data?.models.find(m => m.modelId === id)?.name ?? id ?? null; };
@@ -138,7 +138,8 @@ export function AgentPanel({ lead, shown, onClose, onShow }: { lead: LeadView; s
           : !lines.length && block !== 'none' && <p className="agent-intro">说出客户的要求，Agent 在企业石材库与软装目录内出整体方案（硬装 + 软装）。候选会出现在画面和方案列表里，客户看不到，由你决定是否采用。</p>}
       {lines.map(line => line.role === 'me' ? <div key={line.key} className="msg msg--me">{line.text}</div>
         : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} draft={draft(line.task?.conversation?.outcome?.schemeCandidateId)} onShow={onShow}/>)}
-      {block === 'none' && <Note kind="hint" title="未开通">本企业还没有可用的模型，Agent 暂时不能出方案，不会模拟结果。{workspace.role === 'admin'
+      {ro && <Note kind="info" title="平台支持 · 只读">可以查看对话与候选，不能发送消息、采用或发布。</Note>}
+      {block === 'none' && <Note kind="hint" title="未开通">本企业还没有可用的模型，Agent 暂时不能出方案，不会模拟结果。{ro ? '模型在平台后台分配。' : workspace.role === 'admin'
         ? <>可在<Link className="text-link" href={`${base}/settings/models`}>企业设置</Link>里启用模型；没有可启用的模型时请联系我方开通。</> : '请联系企业管理员。'}</Note>}
       {block === 'quota' && <Note kind="hint" title="本月额度已用完">新的请求不会发出；已有候选与方案不受影响。{workspace.role === 'admin' ? '需要增加额度请联系我方。' : '请联系企业管理员。'}</Note>}
       {!off && !lines.length && !tasks.isPending && <div className="agent-prompts">{prompts.map(p => <button key={p} className="chip" onClick={() => submit(null, p)}>{p}</button>)}</div>}

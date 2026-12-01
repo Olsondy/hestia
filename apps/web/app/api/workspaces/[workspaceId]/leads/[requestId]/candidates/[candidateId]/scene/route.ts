@@ -1,5 +1,5 @@
 import { readCandidateScene } from '../../../../../../../../../../../packages/finish-requests/src/agent';
-import { endpoint, principal } from '../../../../../../../../../lib/server';
+import { endpoint, reader } from '../../../../../../../../../lib/server';
 import { workspaceParams } from '../../../../../../../../../lib/host';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -7,6 +7,6 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request, context: { params: Promise<{ workspaceId: string; requestId: string; candidateId: string }> }) {
   return endpoint(async () => {
     const p = await workspaceParams(request, context.params);
-    return { scene: await readCandidateScene(await principal(request), p.workspaceId, p.requestId, p.candidateId) };
+    return { scene: await readCandidateScene(await reader(request), p.workspaceId, p.requestId, p.candidateId) };
   });
 }

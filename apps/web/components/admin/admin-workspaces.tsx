@@ -39,15 +39,16 @@ const stateName: Record<ModelData['state'], string> = { draft: '待检查', chec
 
 export function WorkspaceView({ slug }: { slug: string }) {
   const enterprise = useLoad<{ enterprise: Enterprise }>(`/api/admin/workspaces/${encodeURIComponent(slug)}`);
+  const session = useLoad<{ admin: { level: 'platform' | 'super' } }>('/api/admin/session');
   const registry = useLoad<{ services: ServiceData[]; models: ModelData[] }>('/api/admin/services');
   if (enterprise.error) return <div className="page"><div className="empty"><b>{enterprise.error.status === 404 ? '企业不存在' : '暂时无法读取'}</b>{message(enterprise.error)}</div></div>;
   if (!enterprise.data || !registry.data) return <p className="page-loading">正在读取…</p>;
   const e = enterprise.data.enterprise;
   return <GrantForm key={JSON.stringify([e.grants.map(g => g.id), e.quota, e.concurrency])} enterprise={e} registry={registry.data}
-    saved={next => enterprise.setData({ enterprise: next })}/>;
+    saved={next => enterprise.setData({ enterprise: next })} superAdmin={session.data?.admin.level === 'super'}/>;
 }
 
-function GrantForm({ enterprise, registry, saved }: { enterprise: Enterprise; registry: { services: ServiceData[]; models: ModelData[] }; saved: (e: Enterprise) => void }) {
+function GrantForm({ enterprise, registry, saved, superAdmin }: { enterprise: Enterprise; registry: { services: ServiceData[]; models: ModelData[] }; saved: (e: Enterprise) => void; superAdmin: boolean }) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(enterprise)), [busy, setBusy] = useState(false), [failure, setFailure] = useState<string | null>(null);
   const base = useMemo(() => draftOf(enterprise), [enterprise]);
   const dirty = JSON.stringify({ ...draft, grants: [...draft.grants].sort() }) !== JSON.stringify({ ...base, grants: [...base.grants].sort() });
@@ -62,7 +63,8 @@ function GrantForm({ enterprise, registry, saved }: { enterprise: Enterprise; re
   };
   const left = quotaFen === null ? null : quotaFen - enterprise.used - enterprise.reserved;
   return <div className="page"><Link className="back" href="/admin/workspaces">‹ 工作空间</Link>
-    <div className="page__head" style={{ marginTop: 12 }}><div><h1 className="page__title">{enterprise.name}</h1><p className="page__sub mono">{enterprise.kind === 'personal' ? `个人空间 · ${enterprise.owner ?? ''}` : enterprise.domains.join('、') || enterprise.slug}</p></div></div>
+    <div className="page__head" style={{ marginTop: 12 }}><div><h1 className="page__title">{enterprise.name}</h1><p className="page__sub mono">{enterprise.kind === 'personal' ? `个人空间 · ${enterprise.owner ?? ''}` : enterprise.domains.join('、') || enterprise.slug}</p></div>
+      {superAdmin && enterprise.kind === 'enterprise' && <SupportEntry domain={enterprise.domains[0] ?? null}/>}</div>
     <div className="split">
       <div className="split__main"><section className="panel"><div className="panel__head"><h2 className="panel__title">可用模型</h2><span className="small muted">只能分配已准入、已定价的模型</span></div>
         <div className="panel__body"><ul className="grant-list">{registry.services.map(service => {
@@ -96,4 +98,14 @@ function GrantForm({ enterprise, registry, saved }: { enterprise: Enterprise; re
       <button className="btn btn--secondary" onClick={() => { setDraft(base); setFailure(null); }}>放弃修改</button>
       <button className="btn btn--primary" disabled={busy || !dirty || !valid} onClick={save}>{busy ? '正在保存…' : '保存'}</button></div>}
   </div>;
+}
+
+/**
+ * AM06: super administrators open the enterprise's own domain read-only (平台支持). The session there is separate, so
+ * they sign in again on that domain; every entry is written to the audit and the enterprise's 访问记录.
+ */
+function SupportEntry({ domain }: { domain: string | null }) {
+  if (!domain) return <span className="small muted" title="企业还没有登记域名，平台支持只能从企业域名进入。">未登记域名，不能进入工作台</span>;
+  return <div style={{ textAlign: 'right' }}><a className="btn btn--secondary" href={`${window.location.protocol}//${domain}${window.location.port ? `:${window.location.port}` : ''}/w`} target="_blank" rel="noopener">进入工作台（只读）</a>
+    <p className="small muted" style={{ marginTop: 6 }}>需要在企业域名单独登录；每次进入都会记录，企业可见。</p></div>;
 }

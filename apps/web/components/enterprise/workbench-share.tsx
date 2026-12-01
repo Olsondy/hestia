@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { CreatedShareView, LeadView } from '../../../../packages/contracts/src/finish-requests';
 import { maskPhone, operationId, post } from '../client/client-api';
-import { Note, tidy, useWorkbench } from './workbench-app';
+import { Note, tidy, useWorkbench, roProps } from './workbench-app';
 
 /** Native <dialog> as a modal: focus moves in, Esc and the backdrop close it. */
 export function Modal({ open, onClose, label, children }: { open: boolean; onClose: () => void; label: string; children: React.ReactNode }) {
@@ -25,7 +25,7 @@ function useLeadWrite<T>(lead: LeadView, path: (input: T) => string, body: (inpu
 
 /** 分享给客户：先选方式与有效期，生成后只显示一次分享码和分享口令。 */
 export function ShareDialog({ lead, open, onClose }: { lead: LeadView; open: boolean; onClose: () => void }) {
-  const { workspace } = useWorkbench(), queries = useQueryClient();
+  const { workspace } = useWorkbench(), queries = useQueryClient(), ro = !!workspace.support;
   const [phone, setPhone] = useState(''), [days, setDays] = useState(30), [copied, setCopied] = useState('');
   const [op, setOp] = useState(operationId);
   const create = useMutation({
@@ -59,7 +59,7 @@ export function ShareDialog({ lead, open, onClose }: { lead: LeadView; open: boo
         <button key={n} className="chip" role="radio" aria-checked={days === n} aria-pressed={days === n} onClick={() => setDays(n)}>{n} 天</button>)}</div>
       {create.error && <Note kind="danger" title="没有生成">{(create.error as Error).message}</Note>}
       <div className="modal-actions"><button className="btn btn--secondary" onClick={close}>取消</button>
-        <button className="btn btn--primary" disabled={badPhone || create.isPending} onClick={() => create.mutate()}>{create.isPending ? '正在生成…' : '生成分享码'}</button></div>
+        <button className="btn btn--primary" disabled={ro || badPhone || create.isPending} {...roProps(ro)} onClick={() => create.mutate()}>{create.isPending ? '正在生成…' : '生成分享码'}</button></div>
     </>}
   </Modal>;
 }

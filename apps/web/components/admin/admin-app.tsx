@@ -16,7 +16,7 @@ const sections = [['models', '模型服务'], ['workspaces', '工作空间'], ['
 const levelName = { platform: '平台管理员', super: '超级管理员' } as const;
 const actionName: Record<string, string> = { grant: '授予权限', revoke: '撤销权限', register_service: '登记模型服务', update_service: '修改模型服务', replace_key: '更换密钥',
   fetch_models: '获取模型列表', enable_model_id: '启用模型 ID', update_model: '修改模型', change_price: '调整单价', disable_model: '停用模型', reenable_model: '重新启用',
-  start_check: '运行接入检查', finish_check: '接入检查结束', grant_models: '分配模型', set_quota: '调整额度', set_concurrency: '调整并发' };
+  start_check: '运行接入检查', finish_check: '接入检查结束', grant_models: '分配模型', set_quota: '调整额度', set_concurrency: '调整并发', support_enter: '只读进入企业工作台' };
 const stamp = (iso: string) => { const d = new Date(iso), p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
 const describe = (entry: AuditEntry) => {
   const { level, previous } = entry.detail as { level?: keyof typeof levelName; previous?: keyof typeof levelName | null };
@@ -24,6 +24,7 @@ const describe = (entry: AuditEntry) => {
   if (entry.action === 'revoke') return previous ? `原为${levelName[previous]}` : '';
   const d = entry.detail as Record<string, unknown>;
   if (entry.action === 'replace_key') return '密钥已更换';
+  if (entry.action === 'support_enter') return '平台支持 · 只读';
   if (entry.action === 'change_price') return `输入 ${(Number(d.input) / 100).toFixed(2)} / 输出 ${(Number(d.output) / 100).toFixed(2)} 元每百万 token`;
   if (entry.action === 'fetch_models') return d.unsupported ? `不提供模型列表（${d.code}）` : `${d.count} 个模型 ID，新增 ${d.added}`;
   if (entry.action === 'enable_model_id') return `${d.modelId}${d.manual ? '（手动添加）' : ''}`;

@@ -139,6 +139,7 @@ export const enterpriseModelSchema = z.object({ enabled: z.boolean(), isDefault:
 export async function setEnterpriseModel(principal: Principal, workspaceId: string, modelId: string, input: unknown) {
   const data = enterpriseModelSchema.parse(input), workspace = await getWorkspace(principal, workspaceId);
   if (workspace.role !== 'admin') throw new DomainError('FORBIDDEN', '只有企业管理员可以修改模型设置。', 403);
+  if (workspace.support) throw new DomainError('READ_ONLY_SUPPORT', '平台支持为只读访问，不能修改企业的数据。', 403);
   await transaction(async (_client, tx) => {
     const rows = await tx.select().from(workspaceModels).where(eq(workspaceModels.workspaceId, workspace.id)).for('update');
     const target = rows.find(row => row.modelId === modelId);

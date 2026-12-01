@@ -150,7 +150,7 @@ export async function createFloorplanImport(principal: Principal, projectId: str
 export async function getFloorplanImport(principal: Principal, projectId: string, importId: string) {
   const target = idSchema.parse(importId), id = idSchema.parse(projectId);
   const [row] = await db.select().from(floorplanImports)
-    .where(and(eq(floorplanImports.id, target), eq(floorplanImports.projectId, id), canAccessProject(floorplanImports.projectId, actorOf(principal))));
+    .where(and(eq(floorplanImports.id, target), eq(floorplanImports.projectId, id), canAccessProject(floorplanImports.projectId, principal)));
   if (!row) throw notFound();
   return importView(row, await latestCandidate(db, row.id));
 }

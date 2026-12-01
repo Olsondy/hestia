@@ -1,12 +1,41 @@
 import { ZodError } from 'zod';
 import { DomainError } from '../../../packages/contracts/src/project';
 import { trustedOriginFor } from '../../../packages/identity/src/origins';
-import { sessionFor } from '../../../packages/identity/src/session';
+import { accessFor, type Access } from '../../../packages/identity/src/session';
+import { recordSupportRequest } from '../../../packages/platform-admin/src/support';
+import type { Principal } from '../../../packages/workspaces/src/access';
 
-export async function principal(request: Request) {
-  const session = await sessionFor(request.headers);
-  if (!session) throw new DomainError('UNAUTHENTICATED', '请先登录。', 401);
-  return { userId: session.user.id };
+export const readOnlySupport = () => new DomainError('READ_ONLY_SUPPORT', '平台支持为只读访问，不能进行这个操作。', 403);
+type Supported = Access & { support: NonNullable<Access['support']> };
+/** The signed-in caller; a 平台支持 session (AM06) is refused unless the handler accepts it. */
+async function caller(request: Request): Promise<Access> {
+  const access = await accessFor(request.headers);
+  if (!access) throw new DomainError('UNAUTHENTICATED', '请先登录。', 401);
+  return access;
+}
+/** Every handler's caller. 平台支持 is refused here, so no write handler can ever act for it. */
+export async function principal(request: Request): Promise<Principal> {
+  const access = await caller(request);
+  if (access.support) throw readOnlySupport();
+  return { userId: access.session.user.id };
+}
+/**
+ * Read handlers of the enterprise workbench (AM06): members as with `principal`, and 平台支持 for the domain's
+ * enterprise — on GET only, each request counted in its visit. Services check membership with the returned principal.
+ */
+export async function reader(request: Request): Promise<Principal> {
+  const access = await caller(request);
+  if (!access.support) return { userId: access.session.user.id };
+  if (request.method !== 'GET' && request.method !== 'HEAD') throw readOnlySupport();
+  await recordSupportRequest(access as Supported);
+  return { userId: access.session.user.id, support: access.support.workspaceId };
+}
+/** 平台支持 only: the session behind it (recording the pages it opens). */
+export async function supporter(request: Request): Promise<Supported> {
+  const access = await caller(request);
+  if (!access.support) throw new DomainError('NOT_SUPPORT', '只有平台支持需要记录访问。', 403);
+  await recordSupportRequest(access as Supported);
+  return access as Supported;
 }
 /** State-changing requests must come from the app's own origin: BETTER_AUTH_URL or this request's registered entry domain. */
 export async function sameOrigin(request: Request) {

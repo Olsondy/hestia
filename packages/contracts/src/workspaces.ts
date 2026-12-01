@@ -19,5 +19,7 @@ export const updateMemberSchema = z.object({ role: workspaceRoleSchema }).strict
 export type WorkspaceView = {
   id: string; kind: string; name: string; slug: string | null; personal: boolean;
   role: WorkspaceRole; usagePolicy: 'member_credits' | 'unmetered'; maxMembers: number | null;
+  /** AM06: a super administrator looking in as 平台支持 — reads what an admin reads, every write is refused. */
+  support?: true;
 };
 export type WorkspaceMember = { userId: string; name: string | null; email: string | null; role: WorkspaceRole; createdAt: string };

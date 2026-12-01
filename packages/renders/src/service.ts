@@ -119,7 +119,7 @@ export async function readRenderImage(projectId: string, renderId: string, store
 }
 export async function getRender(principal: Principal, projectId: string, renderId: string) {
   const [row] = views(await joined(db).where(and(eq(projectRenders.id, idSchema.parse(renderId)), eq(projectRenders.projectId, idSchema.parse(projectId)),
-    canAccessProject(projectRenders.projectId, owner(principal)))));
+    canAccessProject(projectRenders.projectId, principal))));
   if (!row) throw notFound(); return row;
 }
 export async function listRenders(principal: Principal, projectId: string) {

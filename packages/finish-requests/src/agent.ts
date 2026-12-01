@@ -122,7 +122,7 @@ async function candidateViews(client: PoolClient, row: RequestRow, rows: Candida
       createdAt: c.createdAt.toISOString() };
   });
 }
-async function memberRequest(client: PoolClient, userId: string, workspaceId: string, requestId: string, lock = false) {
+async function memberRequest(client: PoolClient, userId: string | Principal, workspaceId: string, requestId: string, lock = false) {
   const tx = orm(client);
   const row = lock ? await lockedRequest(client, requestId)
     : (await tx.select(requestColumns).from(finishRequests).where(eq(finishRequests.id, idSchema.parse(requestId))) as RequestRow[])[0];
@@ -133,9 +133,9 @@ async function memberRequest(client: PoolClient, userId: string, workspaceId: st
 
 /** Members only: the Agent's candidates for a lead, newest first. */
 export async function listSchemeCandidates(principal: Principal, workspaceId: string, requestId: string) {
-  const userId = actorOf(principal);
+  actorOf(principal);
   return transaction(async (client, tx) => {
-    const row = await memberRequest(client, userId, workspaceId, requestId);
+    const row = await memberRequest(client, principal, workspaceId, requestId);
     return candidateViews(client, row, await tx.select().from(schemeCandidates).where(eq(schemeCandidates.requestId, row.id)).orderBy(desc(schemeCandidates.createdAt)).limit(50));
   });
 }
@@ -221,9 +221,9 @@ export async function discardSchemeCandidate(principal: Principal, workspaceId: 
 
 /** Members only: the frozen scene a candidate's still was rendered from (3D view in the workbench). */
 export async function readCandidateScene(principal: Principal, workspaceId: string, requestId: string, candidateId: string): Promise<SceneSnapshot> {
-  const userId = actorOf(principal);
+  actorOf(principal);
   return transaction(async (client, tx) => {
-    const row = await memberRequest(client, userId, workspaceId, requestId);
+    const row = await memberRequest(client, principal, workspaceId, requestId);
     const [found] = await tx.select({ snapshot: projectRenders.snapshot }).from(schemeCandidates)
       .innerJoin(projectRenders, and(eq(projectRenders.id, schemeCandidates.renderId), eq(projectRenders.projectId, row.project_id)))
       .where(and(eq(schemeCandidates.id, idSchema.parse(candidateId)), eq(schemeCandidates.requestId, row.id)));

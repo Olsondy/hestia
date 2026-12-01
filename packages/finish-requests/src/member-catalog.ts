@@ -9,9 +9,10 @@ import { memberOf } from './service';
 
 /** 石材与软装 (W05): read-only, members of this workspace only; current and retired versions, retired ones marked. */
 export async function memberCatalog(principal: Principal, workspaceId: string): Promise<MemberCatalogView> {
-  const userId = actorOf(principal), id = idSchema.parse(workspaceId);
+  actorOf(principal);
+  const id = idSchema.parse(workspaceId);
   return transaction(async client => {
-    await memberOf(client, userId, id);
+    await memberOf(client, principal, id);
     const [stones, styles] = [await stoneCatalogVersions(client, id), await softStyleCatalog(client, id)];
     return { stones, softStyles: styles.map(({ status, style }) => ({ status,
       style: { id: style.id, version: style.version, name: style.name, line: style.line, palette: style.palette }, rooms: describeSoftStyle(style) })) };

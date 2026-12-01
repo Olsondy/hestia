@@ -7,7 +7,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LeadView } from '../../../../packages/contracts/src/finish-requests';
 import type { WorkspaceView } from '../../../../packages/contracts/src/workspaces';
-import { ClientError, get, maskPhone, post, session, signOut } from '../client/client-api';
+import { ClientError, get, maskPhone, post, signOut } from '../client/client-api';
 import { Icon, type IconName } from '../client/client-icons';
 import { LeadDetailView, LeadsView } from './workbench-leads';
 import { AssistView } from './workbench-assist';
@@ -20,7 +20,11 @@ type Ctx = { slug: string; base: string; user: SessionUser; workspace: Workspace
 const WorkbenchContext = createContext<Ctx | null>(null);
 export const useWorkbench = () => useContext(WorkbenchContext)!;
 type SessionUser = { id: string; name: string; email: string | null; phoneNumber: string | null };
-const sessionUser = () => session() as Promise<SessionUser | null>;
+// ?for=workbench: a super administrator on this domain is signed in here as 平台支持 (AM06), but not in the H5 client.
+const sessionUser = () => get<{ user: SessionUser | null }>('/api/session?for=workbench').then(r => r.user);
+/** AM06: 平台支持 only reads. Write controls are disabled with this explanation; the server refuses them regardless. */
+export const READ_ONLY_TITLE = '平台支持为只读访问，不能修改';
+export const roProps = (ro: boolean) => ro ? { title: READ_ONLY_TITLE } : {};
 const memberOf = (slug: string) => get<{ workspace: WorkspaceView }>(`/api/workspaces/by-slug/${encodeURIComponent(slug)}`).then(r => r.workspace);
 // Demo stone names end in「（示意）」; the workbench labels the section as 示意素材 once instead (same as the H5).
 export const tidy = (lead: LeadView): LeadView => ({ ...lead, schemes: lead.schemes.map(scheme => ({ ...scheme, surfaceDesign: { ...scheme.surfaceDesign,
@@ -54,6 +58,11 @@ function Router({ slug }: { slug: string }) {
     if (onLogin && membership.data) go(safeNext(search.get('next'), base), true);
   }, [user.isSuccess, user.data, onLogin, membership.data, base, pathname, search, go]);
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  // 平台支持: each page opened goes into the enterprise's 访问记录 (best effort; the server also counts every request).
+  const supportWorkspace = membership.data?.support ? membership.data.id : null;
+  useEffect(() => {
+    if (supportWorkspace && !onLogin) void post(`/api/workspaces/${supportWorkspace}/support-visits`, { path: pathname }).catch(() => {});
+  }, [supportWorkspace, pathname, onLogin]);
   useEffect(() => {
     const h1 = document.querySelector('main h1')?.textContent;
     document.title = `${membership.data?.name ?? '企业工作台'}${h1 ? ` · ${h1}` : ''}`;
@@ -122,6 +131,7 @@ export function Shell({ nav, children }: { nav: Nav | null; children: React.Reac
   const name = user.name || user.email || '成员';
   return <>
     <header className="topbar"><Brand name={workspace.name} href={base}/>
+      {workspace.support && <span className="tag tag--act support-tag" title="超级管理员以平台支持身份查看，所有修改操作已停用，每次进入都会记入企业的访问记录。">平台支持 · 只读</span>}
       <nav className="topnav" aria-label="工作台">{navItems.map(([key, href, label]) =>
         <Link key={key} href={`${base}${href}`} aria-current={nav === key ? 'page' : undefined}>{label}{key === 'today' && count > 0 && <span className="count" aria-label={`${count} 件需要处理`}>{count}</span>}</Link>)}</nav>
       <div className="topbar__end"><TopSearch/><ThemeButton/>

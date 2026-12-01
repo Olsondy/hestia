@@ -14,14 +14,18 @@ import { initializeRenderQueue } from '../../renders/src/queue';
 import { createWorkspace } from './service';
 import { addWorkspaceDomain } from './domains';
 import { deleteWorkspace } from './data';
+import { grantPlatformAdmin } from '../../platform-admin/src/service';
 
 // M06 (ADR-0017): cross-enterprise isolation matrix. Every API route that can name another enterprise's data is
 // called on enterprise A's domain by A's member, A's customer and an anonymous visitor, once with enterprise B's
 // real identifiers and once with identifiers that do not exist. No call may succeed, and the two answers must be
 // the same, so A cannot even learn that B's data exists. A route not listed here fails the coverage check.
+// AM06: a super administrator, 平台支持 on A's domain, is one more actor: it may read A, never B.
 
 const run = randomUUID().slice(0, 8), slugA = `m06a-${run}`, slugB = `m06b-${run}`, hostA = `${slugA}.example.test`, hostB = `${slugB}.example.test`;
-const password = 'synthetic-m06-password-482!', emails = [`m06-a-${run}@example.test`, `m06-b-${run}@example.test`], phones: string[] = [];
+// Same scheme as BETTER_AUTH_URL: state-changing requests are trusted only from it (identity/origins).
+const scheme = new URL(process.env.BETTER_AUTH_URL!).protocol;
+const password = 'synthetic-m06-password-482!', emails = [`m06-a-${run}@example.test`, `m06-b-${run}@example.test`, `m06-ops-${run}@example.test`], phones: string[] = [];
 const apiRoot = fileURLToPath(new URL('../../../apps/web/app/api/', import.meta.url));
 // Routes that take no identifier of another enterprise: own session, own account, public catalogs, sign-in.
 const NO_FOREIGN_TARGET = new Set(['auth/[...all]', 'catalog', 'credits', 'invitations/accept', 'projects', 'register', 'session', 'styles/catalog', 'workspaces']);
@@ -48,11 +52,11 @@ const paramsOf = (route: string, values: Record<string, string>) => Object.fromE
     return [name, values[name]];
   }));
 async function call(handler: (request: Request, context: never) => Promise<Response>, method: string, actor: Actor, params: Record<string, string>, host = hostA) {
-  const headers: Record<string, string> = { Host: host, Origin: `http://${host}`, 'X-Real-IP': ip() };
+  const headers: Record<string, string> = { Host: host, Origin: `${scheme}//${host}`, 'X-Real-IP': ip() };
   if (actor.cookie) headers.Cookie = actor.cookie;
   const hasBody = method !== 'GET' && method !== 'DELETE';
   if (hasBody) headers['Content-Type'] = 'application/json';
-  const response = await handler(new Request(`http://${host}/api/matrix`, { method, headers, body: hasBody ? JSON.stringify({ operationId: randomUUID() }) : undefined }),
+  const response = await handler(new Request(`${scheme}//${host}/api/matrix`, { method, headers, body: hasBody ? JSON.stringify({ operationId: randomUUID() }) : undefined }),
     { params: Promise.resolve(params) } as never);
   const body = response.headers.get('content-type')?.includes('json') ? await response.json().catch(() => null) : null;
   await response.body?.cancel().catch(() => {});
@@ -62,8 +66,8 @@ async function call(handler: (request: Request, context: never) => Promise<Respo
 async function signInCustomer(host: string, entry: string) {
   const phoneNumber = `199${String(randomInt(0, 1e8)).padStart(8, '0')}`; phones.push(`+86${phoneNumber}`);
   const { POST } = await import('../../../apps/web/app/api/auth/[...all]/route');
-  const post = (p: string, body: unknown) => POST(new Request(`http://${host}/api/auth/${p}`, { method: 'POST', body: JSON.stringify(body),
-    headers: { Host: host, Origin: `http://${host}`, 'Content-Type': 'application/json', 'X-Real-IP': ip() } }));
+  const post = (p: string, body: unknown) => POST(new Request(`${scheme}//${host}/api/auth/${p}`, { method: 'POST', body: JSON.stringify(body),
+    headers: { Host: host, Origin: `${scheme}//${host}`, 'Content-Type': 'application/json', 'X-Real-IP': ip() } }));
   const code = (await (await post('phone/send-code', { phoneNumber, entry })).json()).demoCode;
   return cookieOf(await post('phone/sign-in', { phoneNumber, entry, code }));
 }
@@ -76,7 +80,8 @@ before(async () => {
   process.env.HESTIA_OTP_SOURCE_HEADER = 'x-real-ip';
   setSmsSender(mockSmsSender);
   await initializeRenderQueue();
-  const [memberA, memberB] = [await member(emails[0]), await member(emails[1])];
+  const [memberA, memberB, superAdmin] = [await member(emails[0]), await member(emails[1]), await member(emails[2])];
+  await grantPlatformAdmin(emails[2], 'super');
   ownerB = { name: "B's member", cookie: memberB };
   const idA = (await createWorkspace({ kind: 'enterprise', slug: slugA, name: '矩阵企业甲', adminEmail: emails[0] })).workspace.id;
   const idB = (await createWorkspace({ kind: 'enterprise', slug: slugB, name: '矩阵企业乙', adminEmail: emails[1] })).workspace.id;
@@ -85,8 +90,8 @@ before(async () => {
   // B's data: a preset scheme with a share, made by B's member on B's domain.
   const leads = await import('../../../apps/web/app/api/workspaces/[workspaceId]/leads/route');
   const shares = await import('../../../apps/web/app/api/workspaces/[workspaceId]/leads/[requestId]/shares/route');
-  const asB = (body: unknown) => new Request(`http://${hostB}/api/x`, { method: 'POST', body: JSON.stringify(body),
-    headers: { Host: hostB, Origin: `http://${hostB}`, Cookie: memberB, 'Content-Type': 'application/json' } });
+  const asB = (body: unknown) => new Request(`${scheme}//${hostB}/api/x`, { method: 'POST', body: JSON.stringify(body),
+    headers: { Host: hostB, Origin: `${scheme}//${hostB}`, Cookie: memberB, 'Content-Type': 'application/json' } });
   const lead = (await (await leads.POST(asB({ operationId: randomUUID(), name: '乙的方案', finishIds: ['finish-f1-living-floor', 'finish-f1-stair'],
     stones: [{ stoneId: 'demo-white-marble', stoneVersion: 1 }, { stoneId: 'demo-beige-marble', stoneVersion: 1 }] }), { params: Promise.resolve({ workspaceId: idB }) } as never)).json()).lead;
   assert.ok(lead?.id, 'B has a lead');
@@ -97,7 +102,8 @@ before(async () => {
     userId: userB, id: lead.projectId ?? (await pool.query('SELECT project_id FROM finish_requests WHERE id=$1', [lead.id])).rows[0].project_id,
     applicationId: randomUUID(), candidateId: randomUUID(), operationId: randomUUID(), taskId: randomUUID(), importId: randomUUID(), renderId: lead.schemes[0].render.id, resourceId: randomUUID(), modelId: randomUUID() };
   missing = Object.fromEntries(Object.entries(real).map(([k]) => [k, k === 'entry' || k === 'slug' ? `m06-missing-${run}` : k === 'code' ? 'ABCD-EFGH' : randomUUID()]));
-  actors = [{ name: "A's member", cookie: memberA }, { name: "A's customer", cookie: await signInCustomer(hostA, slugA) }, { name: 'anonymous', cookie: '' }];
+  actors = [{ name: "A's member", cookie: memberA }, { name: "A's customer", cookie: await signInCustomer(hostA, slugA) }, { name: 'anonymous', cookie: '' },
+    { name: '平台支持 on A', cookie: superAdmin }];
 });
 after(async () => {
   try {
@@ -105,6 +111,7 @@ after(async () => {
     const users = (await pool.query('SELECT id FROM hestia_auth_user WHERE email=ANY($1)', [emails])).rows.map(r => r.id);
     await pool.query('DELETE FROM workspaces WHERE personal_user_id=ANY($1)', [users]);
     await pool.query('DELETE FROM phone_otp_challenges WHERE phone_number=ANY($1)', [phones]);
+    await pool.query('DELETE FROM platform_audit WHERE target=ANY($1)', [[slugA, slugB, ...emails]]);
     await pool.query('DELETE FROM hestia_invitation WHERE email=ANY($1)', [emails]);
     await pool.query('DELETE FROM hestia_auth_user WHERE id=ANY($1)', [users]);
   } finally { await pool.end(); }

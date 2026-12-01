@@ -89,6 +89,7 @@ input,textarea{caret-color:var(--c-ink)}
 .tag{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:var(--r-sm);background:var(--c-surface-2);font:var(--t-small);white-space:nowrap}
 .tag--act{color:var(--c-accent);font-weight:500}
 .tag--act:before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}
+.support-tag{margin-left:14px;flex:none}
 .flag{display:inline-flex;align-items:center;gap:4px;margin:6px 10px 0 0;color:var(--c-accent);font:var(--t-small);font-weight:500;font-style:normal}
 
 /* Note：提示 / 冲突。中性底，标题加粗写明性质，只给图标上色（准则 C5） */

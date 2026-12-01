@@ -11,7 +11,7 @@ import { finishLine, letter } from '../client/client-request';
 import { SchemeInfo } from '../client/scheme-info';
 import { SchemeViewer } from '../client/scheme-viewer';
 import type { SceneSnapshot } from '../client/client-api';
-import { actionsOf, ago, leadsOf, Note, Shell, tidy, useWorkbench, who } from './workbench-app';
+import { actionsOf, ago, leadsOf, Note, Shell, tidy, useWorkbench, who, roProps } from './workbench-app';
 import { Modal, ShareDialog, useBindingActions } from './workbench-share';
 import { AgentPanel, asScheme, labelOf, useCandidates, useSchemeActions, type Shown } from './workbench-agent';
 
@@ -129,7 +129,7 @@ export function LeadDetailView({ id }: { id: string }) {
 }
 
 function LeadWorkspace({ lead }: { lead: LeadView }) {
-  const { base, workspace } = useWorkbench();
+  const { base, workspace } = useWorkbench(), ro = !!workspace.support;
   const confirmedId = lead.confirmation?.schemeId;
   // Agent needs a space with finishes: drawings must be converted (or assisted) first.
   const agentBlocked = !lead.finishes.length || ['awaiting_drawing', 'converting', 'assisted_conversion', 'conversion_failed'].includes(lead.status)
@@ -166,18 +166,18 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
   const adopt = (id: string) => setAsk({ title: '采用为待审方案', text: '采用后成为线索的待审方案，客户仍看不到；核对后再发布。', action: '采用', run: () =>
     schemeActions.adopt.mutate(id, { onSuccess: next => { const added = [...next.schemes].filter(s => s.pendingReview).sort((x, y) => y.ordinal - x.ordinal)[0]; if (added) setSchemeId(added.id); } }) });
   const foot = scheme?.candidate ? <><span className="hint">{actionError ? actionError.message : scheme.candidate.stale ? '空间在候选生成后已经变化，这个候选不能采用，请让 Agent 重新出方案。' : '候选客户看不到。采用后成为待审方案，核对后再发布。'}</span>
-      <button className="btn btn--secondary" disabled={schemeActions.discard.isPending} onClick={() => setAsk({ title: '放弃候选', text: '放弃后不能再采用这个候选。', action: '放弃', danger: true, run: () => schemeActions.discard.mutate(scheme.id) })}>放弃候选</button>
-      <button className="btn btn--primary btn--grow" disabled={scheme.candidate.stale || schemeActions.adopt.isPending} onClick={() => adopt(scheme.id)}>{schemeActions.adopt.isPending ? '正在采用…' : '采用为待审方案'}</button></>
+      <button className="btn btn--secondary" disabled={ro || schemeActions.discard.isPending} {...roProps(ro)} onClick={() => setAsk({ title: '放弃候选', text: '放弃后不能再采用这个候选。', action: '放弃', danger: true, run: () => schemeActions.discard.mutate(scheme.id) })}>放弃候选</button>
+      <button className="btn btn--primary btn--grow" disabled={ro || scheme.candidate.stale || schemeActions.adopt.isPending} {...roProps(ro)} onClick={() => adopt(scheme.id)}>{schemeActions.adopt.isPending ? '正在采用…' : '采用为待审方案'}</button></>
     : scheme?.pendingReview ? <><span className="hint">{actionError ? actionError.message : `待审方案 ${labelOf(scheme)} 客户看不到。核对效果图与清单后发布${lead.status === 'published' ? '' : '；线索发布后客户才能看到'}。`}</span>
-      <button className="btn btn--primary btn--grow" disabled={schemeActions.publish.isPending} onClick={() => setAsk({ title: `发布方案 ${labelOf(scheme)}`, text: '发布后客户就能看到这套方案。', action: '发布', run: () => schemeActions.publish.mutate(scheme.id) })}>{schemeActions.publish.isPending ? '正在发布…' : `发布方案 ${labelOf(scheme)}`}</button></>
+      <button className="btn btn--primary btn--grow" disabled={ro || schemeActions.publish.isPending} {...roProps(ro)} onClick={() => setAsk({ title: `发布方案 ${labelOf(scheme)}`, text: '发布后客户就能看到这套方案。', action: '发布', run: () => schemeActions.publish.mutate(scheme.id) })}>{schemeActions.publish.isPending ? '正在发布…' : `发布方案 ${labelOf(scheme)}`}</button></>
     : lead.status === 'assisted_conversion' ? <><span className="hint">客户的图纸在排队：整理户型后出方案，直接发布给客户。</span>
     <Link className="btn btn--primary btn--grow" href={`${base}/leads/${lead.id}/assist`}>整理图纸</Link></>
     : lead.status === 'pending_review' ? <><span className="hint">{publish.error ? (publish.error as Error).message : `${lead.reviewReason ?? '企业设置为全部审核后发布'}。核对方案后发布给客户。`}</span>
-      <button className="btn btn--primary btn--grow" disabled={publish.isPending} onClick={() => setAsk({ title: '发布给客户', text: '发布后客户就能看到这些方案。', action: '发布', run: () => publish.mutate() })}>{publish.isPending ? '正在发布…' : '发布给客户'}</button></>
+      <button className="btn btn--primary btn--grow" disabled={ro || publish.isPending} {...roProps(ro)} onClick={() => setAsk({ title: '发布给客户', text: '发布后客户就能看到这些方案。', action: '发布', run: () => publish.mutate() })}>{publish.isPending ? '正在发布…' : '发布给客户'}</button></>
     : shareable && !a.contact ? <><span className="hint">{lead.sharing.shares.some(s => !s.revokedAt && !s.usedAt) ? '已有有效的分享码；可以再新建一个，发给另一个联系方式。' : '还没有绑定客户。生成分享码发给客户。'}</span>
-      <button className="btn btn--primary btn--grow" onClick={() => setSharing(true)}><Icon name="link" size={16} strokeWidth={1.6}/>分享给客户</button></>
+      <button className="btn btn--primary btn--grow" disabled={ro} {...roProps(ro)} onClick={() => setSharing(true)}><Icon name="link" size={16} strokeWidth={1.6}/>分享给客户</button></>
     : a.contact ? <><span className="hint">客户请求联系{lastPreferred(lead) ? `，方便时间：${lastPreferred(lead)}` : ''}。回电后标记，线索会移出「今日」的请求联系。</span>
-    <button className="btn btn--primary btn--grow" disabled={follow.isPending} onClick={() => follow.mutate('contacted')}>已回电，标记为已联系</button></> : null;
+    <button className="btn btn--primary btn--grow" disabled={ro || follow.isPending} {...roProps(ro)} onClick={() => follow.mutate('contacted')}>已回电，标记为已联系</button></> : null;
   const showAgent = agent && !agentBlocked;
 
   return <Shell nav="leads"><section className={`canvas${left ? ' has-left' : ''}${showAgent ? ' has-right' : ''}`}>
@@ -269,7 +269,7 @@ function SchemeTab({ lead, list, scheme, onPick, level, levelName }: { lead: Lea
 }
 
 function ClientTab({ lead, follow }: { lead: LeadView; follow: ReturnType<typeof useFollow> }) {
-  const { slug } = useWorkbench();
+  const { slug, workspace } = useWorkbench(), ro = !!workspace.support;
   const catalog = useQuery({ queryKey: ['catalog', slug], queryFn: () => get<{ catalog: { stones: { id: string; version: number; name: string }[] } }>(`/api/client/${encodeURIComponent(slug)}/catalog`).then(r => r.catalog), staleTime: 5 * 60_000 });
   // Names from the schemes' own stone data first (always present), then the catalog; never show internal IDs.
   const known = [...lead.schemes.flatMap(s => s.surfaceDesign.stones), ...(catalog.data?.stones ?? [])];
@@ -294,10 +294,10 @@ function ClientTab({ lead, follow }: { lead: LeadView; follow: ReturnType<typeof
       {lead.note && <div className="kv"><span>说明</span><b>{lead.note}</b></div>}</section>
     <section className="sect"><h3 className="sect__title">跟进<small>仅企业成员可见</small></h3>
       <div className="segmented segmented--wrap" role="radiogroup" aria-label="跟进状态">{followStatuses.map(key =>
-        <button key={key} role="radio" aria-checked={lead.follow.status === key} disabled={follow.isPending} onClick={() => { if (lead.follow.status !== key) follow.mutate(key); }}>{followStatusNames[key]}</button>)}</div>
+        <button key={key} role="radio" aria-checked={lead.follow.status === key} disabled={ro || follow.isPending} {...roProps(ro)} onClick={() => { if (lead.follow.status !== key) follow.mutate(key); }}>{followStatusNames[key]}</button>)}</div>
       <form onSubmit={submit} style={{ marginTop: 10 }}>
-        <textarea className="input" rows={2} maxLength={500} placeholder="内部备注，例如：已约周六到店看样。" aria-label="内部备注" value={note} onChange={e => setNote(e.target.value)}/>
-        <div style={{ marginTop: 8 }}><button className="btn btn--secondary btn--sm" type="submit" disabled={!note.trim() || addNote.isPending}>{addNote.isPending ? '正在添加…' : '添加备注'}</button></div></form>
+        <textarea className="input" rows={2} maxLength={500} aria-label="内部备注" value={note} disabled={ro} placeholder={ro ? '平台支持为只读访问，不能添加备注。' : '内部备注，例如：已约周六到店看样。'} onChange={e => setNote(e.target.value)}/>
+        <div style={{ marginTop: 8 }}><button className="btn btn--secondary btn--sm" type="submit" disabled={ro || !note.trim() || addNote.isPending} {...roProps(ro)}>{addNote.isPending ? '正在添加…' : '添加备注'}</button></div></form>
       {error && <Note kind="danger" title="没有保存">{error.message}</Note>}
       {(lead.follow.notes.length > 0 || lead.follow.history.length > 0) && <ol className="feed" style={{ marginTop: 8 }}>{[
         ...lead.follow.notes.map(n => ({ key: n.id, at: n.at, body: <>{n.text}<small className="muted">{n.by.name ?? '成员'}</small></> })),
@@ -313,6 +313,7 @@ function ClientTab({ lead, follow }: { lead: LeadView; follow: ReturnType<typeof
 const historyText: Record<string, string> = { share: '分享', bind: '绑定客户', unbind: '解绑客户', revoke: '撤销分享码', apply: '提交绑定申请', approve: '批准绑定', reject: '拒绝绑定' };
 const methodText: Record<string, string> = { phone: '指定手机号', code: '分享码', approval: '成员批准' };
 function ShareTab({ lead, onShare }: { lead: LeadView; onShare: () => void }) {
+  const ro = !!useWorkbench().workspace.support;
   const { ask, dialog } = useBindingActions(lead);
   if (lead.origin === 'customer') return <p className="muted">客户自助提交的项目属于客户本人，不需要分享与绑定。</p>;
   const { shares, applications, history } = lead.sharing, now = Date.now();
@@ -320,18 +321,18 @@ function ShareTab({ lead, onShare }: { lead: LeadView; onShare: () => void }) {
   return <>
     {dialog}
     {lead.customer && <div className="share"><div className="share__head"><b>主客户 · {lead.customer.name && !lead.customer.name.startsWith('手机用户') ? lead.customer.name : '客户'}</b>
-      <button className="btn btn--danger btn--sm" onClick={() => ask({ kind: 'unbind' })}>解绑</button></div>
+      <button className="btn btn--danger btn--sm" disabled={ro} {...roProps(ro)} onClick={() => ask({ kind: 'unbind' })}>解绑</button></div>
       <p className="num">{spacedPhone(lead.customer.phone)} · 解绑后客户不能再打开这个方案，可以重新分享给其他人。</p></div>}
     {applications.filter(x => x.status === 'pending').map(x => <div key={x.id} className="share"><div className="share__head"><b>绑定申请 · <span className="num">{spacedPhone(x.applicant.phone)}</span></b><span className="tag tag--act">待批准</span></div>
       <p>{x.note ?? '未填写说明'} · {ago(x.createdAt)}</p>
-      <div className="row-actions"><button className="btn btn--primary btn--sm" onClick={() => ask({ kind: 'approve', applicationId: x.id, phone: x.applicant.phone })}>核对无误，批准绑定</button>
-        <button className="btn btn--danger btn--sm" onClick={() => ask({ kind: 'reject', applicationId: x.id, phone: x.applicant.phone })}>拒绝</button></div></div>)}
+      <div className="row-actions"><button className="btn btn--primary btn--sm" disabled={ro} {...roProps(ro)} onClick={() => ask({ kind: 'approve', applicationId: x.id, phone: x.applicant.phone })}>核对无误，批准绑定</button>
+        <button className="btn btn--danger btn--sm" disabled={ro} {...roProps(ro)} onClick={() => ask({ kind: 'reject', applicationId: x.id, phone: x.applicant.phone })}>拒绝</button></div></div>)}
     {shares.map(s => <div key={s.id} className="share"><div className="share__head"><b>{s.targetPhone ? <>指定手机号 · <span className="num">{s.targetPhone.replace(/^\+86/, '').replace(/\*+/, ' **** ')}</span></> : '分享码 · 不指定手机号'}</b>
       <span className="tag">{shareState(s)}</span></div>
       <p>{s.targetPhone ? '客户用该手机号登录即自动绑定；其他号码只能预览或提交申请。' : '第一位登录的客户绑定。'}{s.expiresAt && <>有效至 <span className="num">{day(s.expiresAt)}</span>。</>}</p>
-      {shareState(s) === '有效' && <div className="row-actions"><button className="btn btn--secondary btn--sm" onClick={() => ask({ kind: 'revoke', shareId: s.id })}>撤销分享码</button></div>}</div>)}
+      {shareState(s) === '有效' && <div className="row-actions"><button className="btn btn--secondary btn--sm" disabled={ro} {...roProps(ro)} onClick={() => ask({ kind: 'revoke', shareId: s.id })}>撤销分享码</button></div>}</div>)}
     {!shares.length && !lead.customer && <p className="muted small">还没有分享。</p>}
-    {lead.status === 'published' && !lead.customer && <div style={{ marginTop: 12 }}><button className="btn btn--secondary btn--sm" onClick={onShare}><Icon name="plus" size={14}/>新建分享</button></div>}
+    {lead.status === 'published' && !lead.customer && <div style={{ marginTop: 12 }}><button className="btn btn--secondary btn--sm" disabled={ro} {...roProps(ro)} onClick={onShare}><Icon name="plus" size={14}/>新建分享</button></div>}
     {history.length > 0 && <section className="sect"><h3 className="sect__title">记录</h3><ol className="feed">{[...history].reverse().map((h, i) =>
       <li key={i}><time dateTime={h.createdAt}>{when(h.createdAt)}</time><span>{historyText[h.kind] ?? h.kind}{h.method ? ` · ${methodText[h.method] ?? h.method}` : ''}</span></li>)}</ol></section>}
   </>;

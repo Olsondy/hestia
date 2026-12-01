@@ -12,7 +12,7 @@ import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { advisoryXactLock, orm, transaction } from '../../persistence/src/client';
 import { finishRequestEvents, finishRequests, finishSchemeRevisions, finishSchemes, floorplanImports, hestiaAuthUser, operations, projectRenders, projectRevisions,
   projects, workspaceMembers, workspaces } from '../../persistence/src/schema';
-import { actorOf, type Principal } from '../../workspaces/src/access';
+import { actorOf, supportOf, type Principal } from '../../workspaces/src/access';
 import { customerEntry, ensureCustomer } from '../../workspaces/src/customers';
 import { initialState, insertProjectInTransaction, stateFromScene } from '../../projects/src/service';
 import { workspaceStones } from '../../finishes/src/catalog';
@@ -68,7 +68,10 @@ export async function customer(client: PoolClient, principal: Principal, slug: s
   await ensureCustomer(client, entry.id, userId);
   return { userId, entry };
 }
-export async function memberOf(client: Pick<PoolClient, 'query'>, userId: string, workspaceId: string) {
+/** Members of the workspace; a 平台支持 principal for this workspace also passes (AM06, read handlers only). */
+export async function memberOf(client: Pick<PoolClient, 'query'>, who: string | Principal, workspaceId: string) {
+  if (supportOf(who) === workspaceId) return;
+  const userId = typeof who === 'string' ? who : actorOf(who);
   const [member] = await ormOf(client).select({ one: sql`1` }).from(workspaceMembers)
     .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, userId))).limit(1);
   if (!member) throw notFound();
@@ -348,11 +351,11 @@ export async function renderScene(client: Pick<PoolClient, 'query'>, row: Reques
 }
 /** Members: the frozen scene a scheme's still was rendered from (3D view in the workbench). */
 export async function readLeadScene(principal: Principal, workspaceId: string, requestId: string, schemeId: string) {
-  const userId = actorOf(principal);
+  actorOf(principal);
   return transaction(async (client, tx) => {
     const [row] = await tx.select(requestColumns).from(finishRequests).where(eq(finishRequests.id, idSchema.parse(requestId))) as RequestRow[];
     if (!row || row.workspace_id !== idSchema.parse(workspaceId)) throw notFound();
-    await memberOf(client, userId, row.workspace_id);
+    await memberOf(client, principal, row.workspace_id);
     return renderScene(client, row, schemeId, 'member');
   });
 }
@@ -370,9 +373,10 @@ export async function readSchemeScene(principal: Principal, slug: string, reques
  * the query; the request status (which for drawings depends on the import) after building the views.
  */
 export async function listLeads(principal: Principal, workspaceId: string, filters: unknown = {}): Promise<LeadView[]> {
-  const userId = actorOf(principal), id = idSchema.parse(workspaceId), filter = leadFilterSchema.parse(filters);
+  actorOf(principal);
+  const id = idSchema.parse(workspaceId), filter = leadFilterSchema.parse(filters);
   return transaction(async (client, tx) => {
-    await memberOf(client, userId, id);
+    await memberOf(client, principal, id);
     const contact = sql`EXISTS (SELECT 1 FROM ${finishRequestEvents} WHERE ${finishRequestEvents.requestId} = ${finishRequests.id} AND ${finishRequestEvents.contactRequested})`;
     const rows = await tx.select({ ...requestColumns, follow_status: finishRequests.followStatus, phone_number: hestiaAuthUser.phoneNumber, name: hestiaAuthUser.name }).from(finishRequests)
       .leftJoin(hestiaAuthUser, eq(hestiaAuthUser.id, finishRequests.customerId))

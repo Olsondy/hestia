@@ -8,7 +8,7 @@ import type { LeadView } from '../../../../packages/contracts/src/finish-request
 import type { FloorplanImportView } from '../../../../packages/contracts/src/floorplan-imports';
 import { ClientError, get, operationId, post } from '../client/client-api';
 import { Icon } from '../client/client-icons';
-import { leadsOf, Note, Shell, tidy, useWorkbench, who } from './workbench-app';
+import { leadsOf, Note, Shell, tidy, useWorkbench, who, roProps } from './workbench-app';
 
 /** Member-facing wording for floor-plan check codes; the same issue on several openings shows once with a count. */
 const issueText: Record<string, string> = {
@@ -42,7 +42,7 @@ export function AssistView({ id }: { id: string }) {
 }
 
 function AssistWork({ lead }: { lead: LeadView }) {
-  const { base, workspace, go } = useWorkbench(), queries = useQueryClient();
+  const { base, workspace, go } = useWorkbench(), queries = useQueryClient(), ro = !!workspace.support;
   const target = `/api/projects/${lead.projectId}/floorplan-imports/${lead.floorplanImportId}`;
   const record = useQuery({ queryKey: ['floorplan-import', lead.floorplanImportId], queryFn: () => get<{ import: FloorplanImportView }>(target).then(r => r.import) });
   const importPlan = useMutation({
@@ -85,10 +85,10 @@ function AssistWork({ lead }: { lead: LeadView }) {
             <a className="btn btn--secondary btn--sm" href={`${target}/source`} download>下载原图</a></div></section>
         <section className="panel"><header className="panel__head"><h2 className="panel__title">导入整理好的户型</h2></header>
           <div className="panel__body">
-            <label className="drop" style={{ cursor: queued ? 'pointer' : 'not-allowed' }}>
+            <label className="drop" style={{ cursor: queued && !ro ? 'pointer' : 'not-allowed' }} {...roProps(ro)}>
               <Icon name="upload" size={24}/><b>{importPlan.isPending ? '正在导入并校验…' : candidate ? '重新选择户型文件' : '选择户型文件'}</b>
               <span className="small">HouseSpec（JSON，单位毫米），包含楼层、墙体、门窗与楼梯；导入后先校验，再派生铺贴饰面</span>
-              <input type="file" accept=".json,application/json" className="sr-only" disabled={!queued || importPlan.isPending}
+              <input type="file" accept=".json,application/json" className="sr-only" disabled={ro || !queued || importPlan.isPending}
                 onChange={e => { const f = e.target.files?.[0]; if (f) importPlan.mutate(f); e.target.value = ''; }}/>
             </label>
             {importPlan.error && <Note kind="danger" title="没有导入">{(importPlan.error as Error).message}</Note>}
@@ -102,7 +102,7 @@ function AssistWork({ lead }: { lead: LeadView }) {
     </div>
     <div className="action-bar">
       <span className="hint">{generateError ? generateError.message : candidate?.valid ? '确认后按客户选的石材出方案，通过排版校验的直接发布给客户。' : '导入户型并通过校验后才能出方案。'}</span>
-      <button className="btn btn--primary" disabled={!queued || !candidate?.valid || generate.isPending} onClick={() => generate.mutate()}>{generate.isPending ? '正在出方案…' : '确认户型并出方案'}</button>
+      <button className="btn btn--primary" disabled={ro || !queued || !candidate?.valid || generate.isPending} {...roProps(ro)} onClick={() => generate.mutate()}>{generate.isPending ? '正在出方案…' : '确认户型并出方案'}</button>
     </div>
   </div></Shell>;
 }

@@ -7,7 +7,7 @@ import type { ClientCatalogView, LeadView } from '../../../../packages/contracts
 import { get, operationId, post } from '../client/client-api';
 import { Icon } from '../client/client-icons';
 import { PlanDrawing, Swatch } from '../client/client-parts';
-import { Note, Shell, tidy, useWorkbench } from './workbench-app';
+import { Note, Shell, tidy, useWorkbench, roProps } from './workbench-app';
 
 type Draft = { name: string; note: string; level: string; finishes: string[]; stones: string[] };
 const blank: Draft = { name: '', note: '', level: '', finishes: [], stones: [] };
@@ -23,7 +23,7 @@ function useDraft(slug: string) {
 }
 
 export function NewView() {
-  const { slug, base, workspace, go } = useWorkbench(), queries = useQueryClient();
+  const { slug, base, workspace, go } = useWorkbench(), queries = useQueryClient(), ro = !!workspace.support;
   const catalog = useQuery({ queryKey: ['catalog', slug], queryFn: () => get<{ catalog: ClientCatalogView }>(`/api/client/${encodeURIComponent(slug)}/catalog`).then(r => r.catalog), staleTime: 5 * 60_000 });
   const { draft, update, clear } = useDraft(slug);
   const plan = catalog.data?.demoVilla.plan, finishes = catalog.data?.demoVilla.finishes ?? [];
@@ -69,7 +69,7 @@ export function NewView() {
     </div>}
     <div className="action-bar">
       <span className="hint">{create.error ? (create.error as Error).message : !draft.name.trim() ? '先填写方案名称。' : !draft.finishes.length ? '至少选一处饰面。' : !draft.stones.length ? '至少选一款石材。' : '生成后进入线索详情，查看效果图并分享给客户。'}</span>
-      <button className="btn btn--primary" disabled={!ready || create.isPending} onClick={() => create.mutate()}>{create.isPending ? '正在生成…' : '按规则生成方案'}</button>
+      <button className="btn btn--primary" disabled={ro || !ready || create.isPending} {...roProps(ro)} onClick={() => create.mutate()}>{create.isPending ? '正在生成…' : '按规则生成方案'}</button>
     </div>
   </div></Shell>;
 }

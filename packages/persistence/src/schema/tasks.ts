@@ -3,6 +3,24 @@ import { pgTable, index, uniqueIndex, foreignKey, unique, check, primaryKey, uui
 import { sql } from 'drizzle-orm';
 import { projects } from './projects';
 
+/**
+ * K06-1 (ADR-0020): a conversation is one continuous exchange with the Agent on a lead's space, spanning turns (one
+ * design task each). Anyone who may open the project continues the open one; starting a new conversation archives it.
+ */
+export const conversations = pgTable("conversations", {
+	id: uuid().primaryKey().notNull(),
+	projectId: uuid("project_id").notNull(),
+	startedBy: text("started_by").notNull(),
+	startedAt: timestamp("started_at", { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
+	archivedAt: timestamp("archived_at", { withTimezone: true, mode: 'date' }),
+	archivedBy: text("archived_by"),
+}, (table) => [
+	foreignKey({ columns: [table.projectId], foreignColumns: [projects.id], name: "conversations_project_id_fkey" }).onDelete("cascade"),
+	uniqueIndex("conversations_one_open").on(table.projectId).where(sql`archived_at IS NULL`),
+	index("conversations_project_recent").on(table.projectId, table.startedAt.desc()),
+	check("conversations_archived_check", sql`(archived_at IS NULL) = (archived_by IS NULL)`),
+]);
+
 export const designTasks = pgTable("design_tasks", {
 	id: uuid().primaryKey().notNull(),
 	actorId: text("actor_id").notNull(),
@@ -25,6 +43,9 @@ export const designTasks = pgTable("design_tasks", {
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
 	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
 	conversation: jsonb(),
+	/** K06-1: the conversation this task is a turn of, and the turn's number in it (both null outside lead conversations). */
+	conversationId: uuid("conversation_id"),
+	turn: integer(),
 }, (table) => [
 	uniqueIndex("design_tasks_one_active").on(table.projectId).where(sql`(status = ANY (ARRAY['queued'::text, 'running'::text, 'retry_wait'::text, 'waiting_input'::text, 'waiting_selection'::text]))`),
 	index("design_tasks_project_recent").on(table.projectId, table.createdAt.desc().nullsFirst()),
@@ -34,6 +55,9 @@ export const designTasks = pgTable("design_tasks", {
 			name: "design_tasks_project_id_fkey"
 		}).onDelete("cascade"),
 	unique("design_tasks_actor_id_request_id_key").on(table.actorId, table.requestId),
+	foreignKey({ columns: [table.conversationId], foreignColumns: [conversations.id], name: "design_tasks_conversation_id_fkey" }).onDelete("cascade"),
+	unique("design_tasks_conversation_turn_key").on(table.conversationId, table.turn),
+	check("design_tasks_turn_check", sql`((conversation_id IS NULL) = (turn IS NULL)) AND (turn IS NULL OR turn > 0)`),
 	check("design_tasks_attempts_check", sql`attempts >= 0`),
 	check("design_tasks_check", sql`(usage_used + usage_reserved) <= usage_limit`),
 	check("design_tasks_conversation_check", sql`((protocol = 'deterministic-v1'::text) AND (conversation IS NULL)) OR ((protocol = 'conversation-v1'::text) AND (conversation IS NOT NULL))`),

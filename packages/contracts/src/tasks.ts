@@ -72,6 +72,8 @@ export type TaskView = {
   checkpoint: { nextStep: number; totalSteps: number; expectedRevision: number };
   generation: number; usage: { limit: number; used: number; reserved: number; unit: 'protocol-step' | 'model-call' };
   conversation?: ConversationState;
+  /** K06-1: set on turns of a lead conversation. */
+  conversationId?: string; turn?: number;
   eventsCursor: number; error: TaskError | null; createdAt: string; updatedAt: string;
 };
 export type TaskEvent = {

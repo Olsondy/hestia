@@ -264,6 +264,7 @@ dialog.modal::backdrop{background:#0c0c0e66}
 .float--right{right:16px;width:var(--panel-r)}
 .float__head{padding:16px 16px 12px}
 .float__head.row{display:flex;justify-content:space-between;gap:10px}
+.float__acts{display:flex;gap:2px;align-self:flex-start}
 .float__title{display:flex;align-items:center;gap:6px;font:var(--t-head)}
 .float__head .muted{margin-top:4px;font:var(--t-small);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .float__body{flex:1;min-height:0;overflow-y:auto;padding:4px 16px 16px;scrollbar-width:thin}

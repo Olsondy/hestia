@@ -13,6 +13,7 @@ import { designTasks, operations, projects, taskEvents } from '../../persistence
 import { enqueueTask } from './queue';
 import { initialBrief, archiveTurn } from '../../conversation/src/brief';
 import { initialExecution, retained, settleAttempt } from './budget';
+import { isLeadProject, nextTurn, openConversation } from '../../conversation/src/thread';
 
 export type StoredStep = TaskStep & { operationId: string };
 export type TaskRow = {
@@ -20,6 +21,8 @@ export type TaskRow = {
   status: TaskStatus; steps: StoredStep[]; next_step: number; expected_revision: number; generation: number;
   lease_until: Date | null; lease_valid?: boolean; attempts: number; usage_limit: number; usage_used: number; usage_reserved: number;
   event_seq: number; error: TaskError | null; created_at: Date; updated_at: Date;
+  /** K06-1: the lead conversation this task is a turn of, and its number (null outside lead conversations). */
+  conversation_id: string | null; turn: number | null;
   conversation: (ConversationState & { operationId: string; context: unknown; callStarted: boolean; response: unknown;
     configuration?: Record<string, unknown>; effectiveDecision?: unknown;
     /** ADR-0018: the member's model pick (registry id, applies from the next call) and the open quota reservation of the current call. */
@@ -30,7 +33,8 @@ export const taskRow = (r: typeof designTasks.$inferSelect): TaskRow => ({ id: r
   request_id: r.requestId, request_hash: r.requestHash, protocol: r.protocol as TaskRow['protocol'], status: r.status as TaskStatus,
   steps: r.steps as StoredStep[], next_step: r.nextStep, expected_revision: r.expectedRevision, generation: r.generation, lease_until: r.leaseUntil,
   attempts: r.attempts, usage_limit: r.usageLimit, usage_used: r.usageUsed, usage_reserved: r.usageReserved, event_seq: r.eventSeq,
-  error: r.error as TaskError | null, created_at: r.createdAt, updated_at: r.updatedAt, conversation: r.conversation as TaskRow['conversation'] });
+  error: r.error as TaskError | null, created_at: r.createdAt, updated_at: r.updatedAt, conversation: r.conversation as TaskRow['conversation'],
+  conversation_id: r.conversationId, turn: r.turn });
 const activeStatuses = ['queued', 'running', 'retry_wait', 'waiting_input', 'waiting_selection'];
 const one = { one: sql`1` };
 export const taskView = (row: TaskRow): TaskView => ({ id: row.id, projectId: row.project_id, protocol: row.protocol,
@@ -40,8 +44,20 @@ export const taskView = (row: TaskRow): TaskView => ({ id: row.id, projectId: ro
   ...(row.conversation ? { conversation: { input: row.conversation.input, phase: row.conversation.phase,
     outcome: row.conversation.outcome, modelUsage: row.conversation.modelUsage, ...(row.conversation.brief ? { brief: row.conversation.brief } : {}),
     ...(row.conversation.execution ? { execution: row.conversation.execution } : {}), retained: retained(row.conversation) } } : {}),
+  ...(row.conversation_id ? { conversationId: row.conversation_id, turn: row.turn! } : {}),
   eventsCursor: row.event_seq, error: row.error, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
 const notFound = () => new DomainError('NOT_FOUND', '项目或任务不存在。', 404);
+/** K06-1: one turn runs at a time on a lead; another member sending meanwhile is told so. */
+export const turnRunning = () => new DomainError('TASK_ACTIVE', 'Agent 正在处理上一条消息，请等它完成或停止后再发。', 409);
+/**
+ * Lead turns never wait for input: the conversation carries the context. A turn left waiting (made before K06-1)
+ * is completed so it cannot block the next one.
+ */
+export async function finishWaitingTurns(client: PoolClient, tx: ReturnType<typeof orm>, projectId: string) {
+  const waiting = await tx.update(designTasks).set({ status: 'completed', leaseUntil: null })
+    .where(and(eq(designTasks.projectId, projectId), inArray(designTasks.status, ['waiting_input', 'waiting_selection']))).returning({ id: designTasks.id });
+  for (const task of waiting) await appendEvent(client, task.id, 'status', { status: 'completed', phase: 'finished', reason: 'next_turn' });
+}
 function owner(principal: Principal) {
   if (!principal.userId) throw new DomainError('UNAUTHENTICATED', '请先登录。', 401);
   return principal.userId;
@@ -70,8 +86,12 @@ export async function createTask(principal: Principal, projectId: string, input:
     if ((await tx.select(one).from(operations).where(and(eq(operations.actorId, userId), eq(operations.id, request.operationId)))).length)
       throw new DomainError('IDEMPOTENCY_CONFLICT', '此请求标识已用于其他操作。', 409);
     if (project.revision !== request.expectedRevision) throw new DomainError('REVISION_CONFLICT', '项目已更新，请重新加载。', 409);
+    // K06-1: on a lead's space each message is a new turn of the open conversation; earlier turns stay in it as context.
+    const lead = request.protocol === 'conversation-v1' && await isLeadProject(tx, id);
+    if (lead) await finishWaitingTurns(client, tx, id);
     if ((await tx.select(one).from(designTasks).where(and(eq(designTasks.projectId, id), inArray(designTasks.status, activeStatuses)))).length)
-      throw new DomainError('TASK_ACTIVE', '此项目已有进行中的任务，请等待结束或取消。', 409);
+      throw lead ? turnRunning() : new DomainError('TASK_ACTIVE', '此项目已有进行中的任务，请等待结束或取消。', 409);
+    const thread = lead ? await (async () => { const conversationId = await openConversation(tx, id, userId); return { conversationId, turn: await nextTurn(tx, conversationId) }; })() : {};
     const taskId = randomUUID(), steps = request.protocol === 'deterministic-v1' ? request.steps.map(step => ({ ...step, operationId: randomUUID() })) : [];
     let conversation: TaskRow['conversation'] = null;
     if (request.protocol === 'conversation-v1') {
@@ -85,7 +105,7 @@ export async function createTask(principal: Principal, projectId: string, input:
         selectedModel: request.modelId ? await resolveWorkspaceModel(project.workspaceId, request.modelId) : null };
     }
     await tx.insert(designTasks).values({ id: taskId, actorId: userId, projectId: id, requestId: request.operationId, requestHash: hash,
-      protocol: request.protocol, status: 'queued', steps, expectedRevision: project.revision, conversation, usageLimit: 8 });
+      protocol: request.protocol, status: 'queued', steps, expectedRevision: project.revision, conversation, usageLimit: 8, ...thread });
     await appendEvent(client, taskId, 'status', { status: 'queued', protocol: request.protocol, label: conversation ? '空间对话' : '确定性协议测试 · 非真实模型设计' });
     await tx.insert(operations).values({ actorId: userId, id: request.operationId, projectId: id, requestHash: hash, result: { kind: 'task', taskId } });
     await enqueueTask(client, taskId, producer);
@@ -116,6 +136,7 @@ export async function appendConversationInput(principal: Principal, projectId: s
     }
     if (row.protocol !== 'conversation-v1' || !row.conversation || ['cancelled', 'failed', 'partial'].includes(row.status))
       throw new DomainError('TASK_NOT_CONTINUABLE', '此任务无法继续接收输入，请重新发起。', 409);
+    if (row.conversation_id) throw new DomainError('TASK_NOT_CONTINUABLE', '线索对话的每条消息都是新的一轮，请直接发送。', 409);
     const conversation = row.conversation, brief = conversation.brief ??= initialBrief(conversation.input.message);
     if (brief.intentVersion !== request.expectedIntentVersion) throw new DomainError('INTENT_CONFLICT', '已有新的补充，请刷新后重试。', 409);
     if (project.revision !== request.expectedRevision) throw new DomainError('REVISION_CONFLICT', '项目已更新，请刷新后补充。', 409);

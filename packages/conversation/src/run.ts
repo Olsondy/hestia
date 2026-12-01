@@ -12,6 +12,7 @@ import { claimTask, fenced, type TaskClaim } from '../../tasks/src/runner';
 import { resolveConversation, promptOf, MODEL_MAX_OUTPUT_TOKENS, MODEL_TIMEOUT_MS, INSTRUCTIONS_VERSION, type ModelResponse } from './model';
 import { exactLocalCommand } from './intent';
 import { applyBriefProposal } from './brief';
+import { recentTurns } from './thread';
 import { randomUUID } from 'node:crypto';
 import { execution, hasRetainedWork, reserveAttempt, settleAttempt } from '../../tasks/src/budget';
 import { admittedConfigurations, registryConfiguration, type ModelConfiguration } from './configurations';
@@ -177,8 +178,9 @@ async function commitResponse(claim: TaskClaim, response: ModelResponse) {
       if (response.brief && outcome.kind === 'answer') outcome.message = '本轮需求整理已保存，空间未修改；尚未生成或采用设计方案。';
     }
     // A scheme candidate lives on the lead, not in the task: the turn completes, so other members can keep working on the lead.
+    // K06-1: a lead turn never waits for input; open questions stay in its reply and the conversation carries them.
     const status = outcome.kind === 'candidate' ? 'waiting_selection' : outcome.planReport?.status === 'not_found' ? 'partial'
-      : brief?.questions.some(question => question.status === 'open') ? 'waiting_input' : 'completed';
+      : !row.conversation_id && brief?.questions.some(question => question.status === 'open') ? 'waiting_input' : 'completed';
     conversation.phase = 'finished'; conversation.outcome = outcome;
     await saveConversation(tx, row);
     await fenced(client, claim);
@@ -247,9 +249,11 @@ export async function runConversationTask(taskId: string, options: ConversationR
         await fail(claim, 'MODEL_NOT_CONFIGURED', '平台模型配置不可用；空间未修改。'); return;
       }
       const enterprise = await leadContext(pool, row.project_id);
+      // K06-1: earlier turns of the lead conversation, so a failed or cancelled turn never loses the context.
+      const turns = enterprise && row.conversation_id ? await recentTurns(pool, row.conversation_id, row.turn!) : undefined;
       // The limit bounds what is actually sent: a lead's turn sends its catalog context instead of the full geometry.
       const promptBytes = (conversation: NonNullable<TaskRow['conversation']>) => Buffer.byteLength(JSON.stringify(promptOf({ input: conversation.input,
-        state: spatialStateSchema.parse(conversation.context), brief: conversation.brief, enterprise })), 'utf8');
+        state: spatialStateSchema.parse(conversation.context), brief: conversation.brief, enterprise, recentTurns: turns })), 'utf8');
       const contextBytes = promptBytes(row.conversation!);
       // Bytes over-count tokens, so the input estimate never under-reserves.
       const reservation = configuration.quota ? await reserveQueued({ ...configuration.quota, inputTokens: contextBytes + 8000, userId: row.actor_id, taskId }) : null;
@@ -277,7 +281,7 @@ export async function runConversationTask(taskId: string, options: ConversationR
         throw error;
       }
       const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(configuration.timeoutMs ?? MODEL_TIMEOUT_MS)]);
-      response = await resolveConversation({ model, providerOptions: configuration.providerOptions, maxOutputTokens: configuration.maxOutputTokens, enterprise, input: row.conversation!.input, brief: row.conversation!.brief, state: spatialStateSchema.parse(row.conversation!.context), signal,
+      response = await resolveConversation({ model, providerOptions: configuration.providerOptions, maxOutputTokens: configuration.maxOutputTokens, enterprise, recentTurns: turns, input: row.conversation!.input, brief: row.conversation!.brief, state: spatialStateSchema.parse(row.conversation!.context), signal,
         onText: text => transaction(async client => { const current = await fenced(client, claim); await appendEvent(client, taskId, 'text', { text, source: 'model', provisional: true, generation: claim.generation, intentVersion: current.conversation!.brief?.intentVersion ?? 1 }); }) });
       response.networkDispatches = networkDispatches;
       await transaction(async (client, tx) => {

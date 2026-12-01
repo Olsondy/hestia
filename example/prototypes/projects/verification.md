@@ -12,4 +12,4 @@
 - `prefers-reduced-motion: reduce` 下切换方案后，无活动 Web Animation，方案按钮 transition 为 0s。
 - Impeccable 4.7 context / typeset / craft-floor 指引已应用，最终机械检测有 105 项 advisory：20 个既有颜色、78 个既有字号、7 个既有圆角与侧车规范未完全对应。已比对原 CSS：本次仅更改三处字体声明，未新增这些差异，也未改动间距、布局或动效。
 
-当前截图和机械检测 JSON 保留在忽略目录 `.impeccable/review/prototype-migration/` 供本次复核，不提交调试截图；历史原型验收记录仍在 `docs/prototype-review.md`。
+当前截图和机械检测 JSON 保留在忽略目录 `.impeccable/review/prototype-migration/` 供本次复核，不提交调试截图；历史原型验收记录仍在 `docs/design/prototype-review.md`。

@@ -4,7 +4,7 @@
 
 日期：2026-10-25。状态：工单与实现架构已批准，开发已恢复；T03/T04/T05/T06/T07/T09/T15/T16/T20 已通过本地验收，T07 仅确定性协议任务；T01 真实 API 合成小样准入通过，T08/T10 已验收、T17/T21 已验收、T19 已验收；其余未完成工单按用户要求暂停；T02 真实 API 合成识图未达门槛且真实住宅样本未验收，首版尚未完成。本计划替代 2026-10-19 的“浏览器自接模型、先建设完整编辑器”开发顺序与 37–59 人日估算，不沿用原工期。
 
-依据：[ADR-0001](decisions/0001-fixed-facts-independent-of-layouts.md)、[ADR-0002](decisions/0002-agent-led-consumer-workflow.md) 已确认的 Q1–Q8，以及 [工具契约](agent/tool-contract.md)、[System prompt](agent/system-prompt.md)、[运行设计](agent/runtime-design.md)、[模型策略](agent/model-policy.md)。产品边界与实现架构已确认，用户已明确授权按工单恢复实施；技术契约仍须验证。真实模型 API 已配置，T01 小样验证通过；部署方案另议。
+依据：[ADR-0001](../../decisions/0001-fixed-facts-independent-of-layouts.md)、[ADR-0002](../../decisions/0002-agent-led-consumer-workflow.md) 已确认的 Q1–Q8，以及 [工具契约](../../agent-runtime/tool-contract.md)、[System prompt](../../agent-runtime/system-prompt.md)、[运行设计](../../agent-runtime/runtime-design.md)、[模型策略](../../agent-runtime/model-policy.md)。产品边界与实现架构已确认，用户已明确授权按工单恢复实施；技术契约仍须验证。真实模型 API 已配置，T01 小样验证通过；部署方案另议。
 
 ## 1. 交付目标与开发原则
 
@@ -20,7 +20,7 @@
 | 平台模型、后台任务、恢复、取消、必要提问及成果采用 | BYOK、自定义端点、通用插件、任意脚本执行 |
 | 同一项目数据生成交互 3D 和静态图 | Room tour 视频、独立 AI 美化成片、预算报价、水电施工设计 |
 
-2026-10-25 最初技术栈讨论的邀请制范围见 [ADR-0004](decisions/0004-mainland-invited-pilot-managed-services.md)，后续已被 [ADR-0006](decisions/0006-open-registration-free-credits.md) 调整为开放注册、注册后赠送积分：游客只看示例，不做匿名账号、匿名积分、游客项目转移或账号合并，首期仍不提供付费。实现基线继续采用 [技术栈](web-stack.md) 和 [ADR-0003](decisions/0003-modular-monolith-with-durable-workers.md) 的 Better Auth 邮箱密码身份，可信身份和项目归属由应用落实。M6 应按新范围验收游客入口、注册赠送与任务积分规则；现有 T04 邀请身份的验收证据保留，不作为新增能力已完成的证据。
+2026-10-25 最初技术栈讨论的邀请制范围见 [ADR-0004](../../decisions/0004-mainland-invited-pilot-managed-services.md)，后续已被 [ADR-0006](../../decisions/0006-open-registration-free-credits.md) 调整为开放注册、注册后赠送积分：游客只看示例，不做匿名账号、匿名积分、游客项目转移或账号合并，首期仍不提供付费。实现基线继续采用 [技术栈](../../web-stack.md) 和 [ADR-0003](../../decisions/0003-modular-monolith-with-durable-workers.md) 的 Better Auth 邮箱密码身份，可信身份和项目归属由应用落实。M6 应按新范围验收游客入口、注册赠送与任务积分规则；现有 T04 邀请身份的验收证据保留，不作为新增能力已完成的证据。
 
 ## 2. 开发顺序与可审查成果
 
@@ -205,4 +205,4 @@ M2 已有基本恢复与取消；此阶段覆盖组合故障和输出服务，�
 
 原型源码已迁入 `example/prototypes/projects/src/`，`example/prototypes/projects/index.html` 与 `dist/index.html` 保留可访问产物；生产应用在 `apps/web` 实施。不能直接修改生成 HTML；原型已有本地项目不自动上传，若需导入需独立解析版本、校验及建立归属。新流程通过验收后再切换主要入口。生产仅开放家居杂志（editorial）方向；原型保留两套历史视觉，不要求生产维护主题切换。
 
-当前进度以 [工单映射](planning/v1-published-issues.json) 为准。T03/T04/T05/T06/T07/T09/T15/T16/T20 已验收，T07 含隔离 Worker 真实进程恢复但不代表模型设计，T20 含隔离 Render Worker 关页出图；测试进程均已停止和清理。T01 真实 API 合成小样准入已通过，T08 后端/UI与真实 API 混合小样已验收，T10 需求整理与恢复已验收，T17/T21 已验收，T19 已验收；其余未完成工单按用户要求暂停；T02 三类合成识图未达门槛、真实住宅样本未验收，相关下游保留阻塞。所有 UI 参照原型间距、字体层级、布局和动效，以 Impeccable 实施，中文使用 Tsanger YuYang，不启用 hooks。依赖使用 pnpm workspace 与 pnpm-lock.yaml，本地 PostgreSQL 17.7 Compose 仅为联调，不代表部署确认。
+当前进度以 [工单映射](published-issues.json) 为准。T03/T04/T05/T06/T07/T09/T15/T16/T20 已验收，T07 含隔离 Worker 真实进程恢复但不代表模型设计，T20 含隔离 Render Worker 关页出图；测试进程均已停止和清理。T01 真实 API 合成小样准入已通过，T08 后端/UI与真实 API 混合小样已验收，T10 需求整理与恢复已验收，T17/T21 已验收，T19 已验收；其余未完成工单按用户要求暂停；T02 三类合成识图未达门槛、真实住宅样本未验收，相关下游保留阻塞。所有 UI 参照原型间距、字体层级、布局和动效，以 Impeccable 实施，中文使用 Tsanger YuYang，不启用 hooks。依赖使用 pnpm workspace 与 pnpm-lock.yaml，本地 PostgreSQL 17.7 Compose 仅为联调，不代表部署确认。

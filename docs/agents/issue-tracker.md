@@ -15,7 +15,7 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 ## 开发任务约定
 
-- 开发顺序与阶段验收依据 [V1 实施计划](../v1-development-plan.md)。
+- 开发顺序与阶段验收依据 [V1 实施计划](../planning/v1/development-plan.md)。
 - 每个任务包含：所属阶段、目标、范围、不包含项、前置依赖、相关 ADR/工具契约、验收标准与验证方式。
 - 按可独立验证的用户能力拆分任务，避免仅按前后端目录拆分。
 - 验证任务记录问题、实验方法、证据和结论；实现任务记录行为变化、验收结果和未完成项。
@@ -24,9 +24,9 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 - 多行 Issue、评论与 PR 正文写入 UTF-8 临时文件，通过 `--body-file` 提交，完成后清理临时文件。下文短文本命令示例不替代此规则。
 - GitHub 操作前确认 `gh` 可用、登录有效且目标仓库正确；不可用时明确报告，不把本地草稿称为已发布。
 
-2026-10-25 环境更新：远程仓库为 `Olsondy/hestia`；官方 GitHub CLI 2.103.2 已安装、校验并登录为 Olsondy。当前 PowerShell PATH 不含该 CLI，可使用 `C:\Users\Olsond\AppData\Local\Programs\GitHub CLI\2.103.2\bin\gh.exe`。已通过 CLI 发布总工单 #1、子工单 #2–#25，读回核验 24 个原生父子关系、39 条原生阻塞关系及 ready-for-agent 标签，映射见 [发布清单](../planning/v1-published-issues.json)。已连接的 GitHub 工具能读取，但创建 Issue 曾返回 403，本次写入使用 CLI。用户已确认实现架构并明确恢复开发，按依赖推进，独立工单可由子 Agent 并行；旧暂停说明不再适用。本轮按定稿架构更新 #1–#25；T03/#4 在主 Agent 验收后关闭，证据见 [T03 验证报告](../validation/T03-rendering.md)，T04/#5 随后也已通过本地验收并关闭，T05/#6 与 T09/#10 的开放阻塞已读回为 0；代码尚未提交/推送，见 [T04 报告](../validation/T04-projects.md)。T01/#2、T02/#3 仍开放，当前仅合成样本与协议验证，真实模型 API 稍后配置。此记录是当次环境检查结果，实际操作前应重新检查。
+2026-10-25 环境更新：远程仓库为 `Olsondy/hestia`；官方 GitHub CLI 2.103.2 已安装、校验并登录为 Olsondy。当前 PowerShell PATH 不含该 CLI，可使用 `C:\Users\Olsond\AppData\Local\Programs\GitHub CLI\2.103.2\bin\gh.exe`。已通过 CLI 发布总工单 #1、子工单 #2–#25，读回核验 24 个原生父子关系、39 条原生阻塞关系及 ready-for-agent 标签，映射见 [发布清单](../planning/v1/published-issues.json)。已连接的 GitHub 工具能读取，但创建 Issue 曾返回 403，本次写入使用 CLI。用户已确认实现架构并明确恢复开发，按依赖推进，独立工单可由子 Agent 并行；旧暂停说明不再适用。本轮按定稿架构更新 #1–#25；T03/#4 在主 Agent 验收后关闭，证据见 [T03 验证报告](../validation/T03-rendering.md)，T04/#5 随后也已通过本地验收并关闭，T05/#6 与 T09/#10 的开放阻塞已读回为 0；代码尚未提交/推送，见 [T04 报告](../validation/T04-projects.md)。T01/#2、T02/#3 仍开放，当前仅合成样本与协议验证，真实模型 API 稍后配置。此记录是当次环境检查结果，实际操作前应重新检查。
 
-2026-10-25 本轮续做验收：T05/#6、T09/#10 收尾后，按依赖完成并关闭 T06/#7、T07/#8、T15/#16、T16/#17、T20/#21；连同既有 T03/#4、T04/#5，共 9/24 项子工单通过本地验收。当前剩余无开放依赖的入口为 T01/#2、T02/#3，真实模型配置和真实样本验收尚缺；其余依赖边保留。最终 pnpm check（4 项原型、44 项核心、根/Web/Worker 类型）与 pnpm test:db（74 项）通过。T07/T20 获准的两次隔离进程验收已结束并清理，现有 Next/PostgreSQL 未重启；不授权常驻 Worker。实现、验证报告与映射均在本地工作区，未提交或推送。最新远程状态读回记录见 v1-published-issues.json 的 latestExecutionState，旧快照仅为历史。
+2026-10-25 本轮续做验收：T05/#6、T09/#10 收尾后，按依赖完成并关闭 T06/#7、T07/#8、T15/#16、T16/#17、T20/#21；连同既有 T03/#4、T04/#5，共 9/24 项子工单通过本地验收。当前剩余无开放依赖的入口为 T01/#2、T02/#3，真实模型配置和真实样本验收尚缺；其余依赖边保留。最终 pnpm check（4 项原型、44 项核心、根/Web/Worker 类型）与 pnpm test:db（74 项）通过。T07/T20 获准的两次隔离进程验收已结束并清理，现有 Next/PostgreSQL 未重启；不授权常驻 Worker。实现、验证报告与映射均在本地工作区，未提交或推送。最新远程状态读回记录见 planning/v1/published-issues.json 的 latestExecutionState，旧快照仅为历史。
 
 2026-10-25 模型验收更新：用户配置根 .env 后，真实 API 合成小样通过 T01/#2 初始准入并关闭；T02/#3 三类合成识图未达门槛，保持开放。T08/#9 已远程读回开放阻塞为 0 并领取，后端与 UI 由子 Agent 并行实施；不启动或重启服务，实际运行仅用有限测试函数。当前累计 10/24 项子工单验收，最新映射记录后续进度。
 

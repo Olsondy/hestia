@@ -2,7 +2,7 @@
 
 Better Auth 1.7.12 + Drizzle 0.45.4 + PostgreSQL。开放注册使用 `POST /api/register` 的受控事务入口，原生 `/api/auth/sign-up/email` 保持禁用，避免绕过赠送事务。管理员仍可通过本地 CLI 创建邮箱绑定、限时、一次性邀请；既有账号与项目不变。注册或接受邀请后均使用 Better Auth `/api/auth/sign-in/email` 登录；项目 API 必须在服务端校验 `auth.api.getSession` 返回的身份，不能只判断 cookie 存在。
 
-C01 注册输入严格为 `{email,name,password}`；用户、credential account、账户余额和一次性赠送流水在同一事务提交。公开路由由 Better Auth 插件管线执行并使用注册路径限流、同源及请求体限制。重复已存在邮箱均返回相同中性结果，登录时验证凭据；掉线后可重试或登录。历史账号不自动补发。积分配置维护见 [credits README](../../packages/credits/README.md)。游客示例与页面验收仍以 C01 工单状态为准。
+C01 注册输入严格为 `{email,name,password}`；用户、credential account、账户余额和一次性赠送流水在同一事务提交。公开路由由 Better Auth 插件管线执行并使用注册路径限流、同源及请求体限制。重复已存在邮箱均返回相同中性结果，登录时验证凭据；掉线后可重试或登录。历史账号不自动补发。积分配置维护见 [credits README](../credits/README.md)。游客示例与页面验收仍以 C01 工单状态为准。
 
 ```sh
 node --env-file=.env --import tsx scripts/migrate.ts

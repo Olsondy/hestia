@@ -70,8 +70,8 @@ Prompt 仅给出 420×320 画布、左上角原点、x 向右/y 向下，以及 
 
 ### 证据与复现
 
-- `T02-live-clean.json`：截断状态、真实用量、配置与源图哈希。
-- `T02-live-scan-like.json`、`T02-live-handdrawn-like.json`：完整模型工具输入、未确认转换候选、逐墙与开口误差、原始评分和离线评分修订。
+- `evidence/T02-live-clean.json`：截断状态、真实用量、配置与源图哈希。
+- `evidence/T02-live-scan-like.json`、`evidence/T02-live-handdrawn-like.json`：完整模型工具输入、未确认转换候选、逐墙与开口误差、原始评分和离线评分修订。
 - 上述文件不含端点、密钥、请求头或原始 SDK 错误。生成的 JSON 是合成测试证据，可以复查，不能冒称真实住宅结果。
 
 ```sh

@@ -31,7 +31,7 @@
 - 主 Agent 最新执行 `npm run check` 构建与 4 项数据测试通过，`git diff --check` 通过。数据测试不是完整视觉验收。
 - 本轮机械设计 detector 运行一次，输出被截断；已知 advisory 涉及新配色、字号、圆角与旧 DESIGN 的差异。不能报告“零警告”或沿用历史 `[]`。此次同步 DESIGN 与 sidecar 不自动证明所有 advisory 已消除。
 - 独立 reviewer 已复核相机旋转保留、编辑画布宽高比适配及夜景进入独立展示的修复结果。主 Agent 验证索引搜索空结果、关闭后焦点返回、重命名打开正确项目并取消、导入打开新建表单并取消；未新增测试项目。最新重载后浏览器 error 日志为空。独立 reviewer 随后核对四份持久化文档，文档项为 **resolved**；最终 disposition 为 **ship**。本轮流程为 code-led 完整首轮审查与限定范围的修复复核；三项 material fixes 均为 **resolved**，remaining 为 **clear**。最终复核没有重新扩大全面测试，不表示达到获奖品质或已具备完整产品能力。
-- 设计文档以实际源码为准重写：`DESIGN.md` 提供当前 token 和响应式/组件规范，`.impeccable/design.json` 提供扩展元数据与组件预览；`docs/editorial-references.md` 区分当前借鉴关系与历史卡片版本。
+- 设计文档以实际源码为准重写：`DESIGN.md` 提供当前 token 和响应式/组件规范，`.impeccable/design.json` 提供扩展元数据与组件预览；`docs/design/editorial-references.md` 区分当前借鉴关系与历史卡片版本。
 
 本轮没有 approved raster comp，没有新增 AI 图像，也不以旧截图做像素级基线。不将测试通过、历史审查通过或参考了获奖站点写成获奖品质、生产就绪或完整平台功能。
 
@@ -76,7 +76,7 @@
 
 独立 editorial_reassessment 的最终复核：配色、字体与移动首屏、封面远近节奏、连续主转场、首屏编排与微交互五项均为 resolved，remaining 为 clear，disposition 为 ship。此结论仅覆盖这五项整改，不是全站完整视觉审查、生产就绪或达到获奖案例水准的认证。复核证据位于本地 .impeccable/review/：editorial-mobile-final.png（38px 单行标题）、editorial-motion-final.png、editorial-motion-show-final.png、editorial-entry-mid.png；最终项目页为 editorial-final.png（903×1244），夜间房间文字为 editorial-room-night-final.png。截图不提交仓库。
 
-本轮为代码主导 refinement，无 AI 新图像。参考浏览事实与借鉴关系见 docs/editorial-references.md。文档阶段另行核对 JSON 可解析、token 与源码匹配、侧车 narrative 与 DESIGN.md 一致。
+本轮为代码主导 refinement，无 AI 新图像。参考浏览事实与借鉴关系见 docs/design/editorial-references.md。文档阶段另行核对 JSON 可解析、token 与源码匹配、侧车 narrative 与 DESIGN.md 一致。
 
 ## 使用边界
 

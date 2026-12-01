@@ -69,7 +69,7 @@ function score(candidate: ImportedFloorplanCandidate, raw: z.infer<typeof observ
 
 const [mode, name] = process.argv.slice(2);
 if (!['--live', '--rescore'].includes(mode) || !fixtureNames.includes(name as typeof fixtureNames[number])) throw new Error('Usage: --live|--rescore clean|scan-like|handdrawn-like. --live is one actual API request; --rescore is offline.');
-const output = new URL(`../../docs/validation/T02-live-${name}.json`, import.meta.url);
+const output = new URL(`../../docs/validation/evidence/T02-live-${name}.json`, import.meta.url);
 if (mode === '--rescore') {
   const evidence = JSON.parse(await readFile(output, 'utf8'));
   if (evidence.modelObservation && evidence.candidate) {
@@ -134,5 +134,5 @@ const evidence = { evidence: 'live-model-synthetic-only', generatedAtUtc: new Da
   candidate, metrics, realDrawingEvaluation: 'not-run', projectWrites: 0 };
 // Sanitized evidence only: endpoint, credentials, headers and raw SDK errors are never serialized.
 await writeFile(output, JSON.stringify(evidence, null, 2) + '\n', { flag: 'wx' });
-console.log(JSON.stringify({ fixture: name, failure, elapsedMs, usage, metrics, output: `docs/validation/T02-live-${name}.json` }, null, 2));
+console.log(JSON.stringify({ fixture: name, failure, elapsedMs, usage, metrics, output: `docs/validation/evidence/T02-live-${name}.json` }, null, 2));
 if (failure || !metrics?.geometryGate) process.exitCode = 1;

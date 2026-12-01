@@ -40,7 +40,7 @@
 | fast-ambiguity | 1967.66 / 988.43 | 583 / 233 | 请求对象、方向/坐标，零工具，未猜测执行。通过 |
 | truncated-tool | 548.01 / 无文本 | 580 / 1 | 供应商 finish=length，应用 failure=INCOMPLETE_OR_REFUSED、rejected、零提案。通过 |
 
-五例实际 networkDispatchCount=5、acceptedProviderResponses=5；加初始探针为本轮六次真实请求。完整合成文本、工具、时延、用量和 payload 哈希见 [T01-live-synthetic-evidence.json](T01-live-synthetic-evidence.json)。图片、提示与独立真值见合成夹具 manifest；无真实住宅信息。
+五例实际 networkDispatchCount=5、acceptedProviderResponses=5；加初始探针为本轮六次真实请求。完整合成文本、工具、时延、用量和 payload 哈希见 [T01-live-synthetic-evidence.json](evidence/T01-live-synthetic-evidence.json)。图片、提示与独立真值见合成夹具 manifest；无真实住宅信息。
 
 保留两项非阻断观察，不能被下游当成权威状态：
 
@@ -51,7 +51,7 @@
 
 第一次运行新五例时，使用了 SDK 7 不接受的 `messages: [{role:'system',...}]`。五例均在到达 fetch 前被 SDK 拒绝，**0 次网络请求、0 次供应商响应**，不计为模型失败或 API 额度使用。已改为 SDK 7 的 `instructions` 选项，并在离线协议测试中确认真实 provider payload 首条 system 内容包含完整固定策略；不是仅在变量中保存但没有发送。
 
-失败原始记录保留为 [T01-harness-failure-evidence.json](T01-harness-failure-evidence.json)，明确标注 local-harness-error-no-network。修复后的原五例按原门槛各运行一次，没有自动重试。新增 `firstTextMs` 记录真实流首文本；失败继续仅返回脱敏枚举，不输出 SDK 原始错误或请求头。
+失败原始记录保留为 [T01-harness-failure-evidence.json](evidence/T01-harness-failure-evidence.json)，明确标注 local-harness-error-no-network。修复后的原五例按原门槛各运行一次，没有自动重试。新增 `firstTextMs` 记录真实流首文本；失败继续仅返回脱敏枚举，不输出 SDK 原始错误或请求头。
 
 ## 协议失败边界与验证
 

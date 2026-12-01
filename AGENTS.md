@@ -22,7 +22,7 @@ Hestia（取名自古希腊炉火女神赫斯提亚，造屋之始祖）是空�
 
 ### Issue Tracking
 
-任务与规格记录在本仓库 GitHub Issues，使用 `gh` CLI。操作规范见 `docs/agents/issue-tracker.md`，工单映射见 `docs/planning/v1-published-issues.json`。
+任务与规格记录在本仓库 GitHub Issues，使用 `gh` CLI。操作规范见 `docs/agents/issue-tracker.md`，工单映射见 `docs/planning/v1/published-issues.json`。
 
 ### Triage Labels
 
@@ -42,10 +42,10 @@ Single-context：根目录 `CONTEXT.md` + `docs/decisions/`。读取与维护规
 
 #### Read When Relevant
 
-- 产品与规划：`PRODUCT.md`、`docs/v1-scope.md`、`docs/v1-development-plan.md`
+- 产品与规划：`PRODUCT.md`、`docs/planning/v1/scope.md`、`docs/planning/v1/development-plan.md`
 - 架构与技术栈：`docs/web-stack.md`
-- Agent 运行时：`docs/agent/tool-contract.md`、`system-prompt.md`、`runtime-design.md`、`model-policy.md`
-- UI：`DESIGN.md`、`.impeccable/design.json`、`docs/prototype-brief.md`
+- Agent 运行时：`docs/agent-runtime/tool-contract.md`、`system-prompt.md`、`runtime-design.md`、`model-policy.md`
+- UI：`DESIGN.md`、`.impeccable/design.json`、`docs/design/prototype-brief.md`
 - 开发与验证细节：`docs/development.md`、`docs/validation/`
 
 ## Technology Baseline

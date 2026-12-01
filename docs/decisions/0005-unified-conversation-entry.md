@@ -13,4 +13,4 @@ date: 2026-10-25
 
 相较“普通问答在请求内、发现修改后转后台”，该选择减少两条执行路径及交接状态，代价是所有模型轮次都承担持久化、领取与事件转发开销；首字延迟需实测，不能承诺零开销。
 
-用户随后确认整体实现架构定稿：采用 AI SDK Core + pg-boss + Hestia 专用有限状态运行器，领域执行器独立，回复通过 SSE 和持久化事件游标交付，见 [ADR-0003](0003-modular-monolith-with-durable-workers.md)。具体事件批量大小、调度参数和性能阈值仍需实测。[运行设计](../agent/runtime-design.md#21-统一对话入口与后台流式执行) 记录执行边界，不代表已实现或通过验收。
+用户随后确认整体实现架构定稿：采用 AI SDK Core + pg-boss + Hestia 专用有限状态运行器，领域执行器独立，回复通过 SSE 和持久化事件游标交付，见 [ADR-0003](0003-modular-monolith-with-durable-workers.md)。具体事件批量大小、调度参数和性能阈值仍需实测。[运行设计](../agent-runtime/runtime-design.md#21-统一对话入口与后台流式执行) 记录执行边界，不代表已实现或通过验收。

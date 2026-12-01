@@ -7,7 +7,7 @@ import { inspectRestrictedTurn } from '../../packages/model-validation/src/restr
 
 // Fixed synthetic inputs only. This bounded evaluator never executes tools or touches projects.
 if (process.argv[2] !== '--live-synthetic') throw new Error('Explicit --live-synthetic is required.');
-const evidenceFile = new URL('../../docs/validation/T01-live-synthetic-evidence.json', import.meta.url);
+const evidenceFile = new URL('../../docs/validation/evidence/T01-live-synthetic-evidence.json', import.meta.url);
 // Refuse before spending API usage when an operator has not archived the previous evidence.
 const exists = await access(evidenceFile).then(() => true, () => false);
 if (exists) throw new Error('Evidence already exists. Archive it before an explicit new evaluation; no API request was sent.');

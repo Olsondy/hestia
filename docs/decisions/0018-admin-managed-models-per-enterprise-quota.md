@@ -12,7 +12,7 @@ date: 2026-11-11
 - 每家企业指定可用模型并设月度额度，用尽即停；同时限制每家同时运行的 Agent 任务数。
 - 用量按调用次数与输入、输出 token 统计，管理员为每个模型录入单价，折算为金额用于结算。
 
-本决定覆盖：[ADR-0002](0002-agent-led-consumer-workflow.md) 与 `docs/agent/model-policy.md` 中“用户不凭型号选择、首版不提供模型切换”对**企业成员**的部分（客户与个人工作台不变）；`packages/conversation/src/admission.ts` 以代码内指纹登记唯一平台模型、运行时从 `HESTIA_MODEL_*` 环境变量读取模型的做法。AGENTS.md 中“C 端首版仅平台模型，不提供 BYOK/自定义端点”继续成立：企业成员只能在平台登记的模型里选。
+本决定覆盖：[ADR-0002](0002-agent-led-consumer-workflow.md) 与 `docs/agent-runtime/model-policy.md` 中“用户不凭型号选择、首版不提供模型切换”对**企业成员**的部分（客户与个人工作台不变）；`packages/conversation/src/admission.ts` 以代码内指纹登记唯一平台模型、运行时从 `HESTIA_MODEL_*` 环境变量读取模型的做法。AGENTS.md 中“C 端首版仅平台模型，不提供 BYOK/自定义端点”继续成立：企业成员只能在平台登记的模型里选。
 
 ## 决定
 

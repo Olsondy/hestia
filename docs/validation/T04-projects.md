@@ -72,7 +72,7 @@ GitHub 操作继续使用 gh CLI；本机可用安装路径记录在 `docs/agent
 
 ## Documenter 普通扩展对照
 
-对照 `PRODUCT.md`、`DESIGN.md`、`.impeccable/design.json`、`docs/prototype-brief.md`、保留原型及当前 `apps/web/app/globals.css`、`hestia-app.tsx`、`scene-viewport.tsx`、`scene-transition.ts`。这是已选家居杂志世界的普通扩展：当前生产方向与原型路径已按用户明确决定更新，收尾不再重写 DESIGN token 或 sidecar。
+对照 `PRODUCT.md`、`DESIGN.md`、`.impeccable/design.json`、`docs/design/prototype-brief.md`、保留原型及当前 `apps/web/app/globals.css`、`hestia-app.tsx`、`scene-viewport.tsx`、`scene-transition.ts`。这是已选家居杂志世界的普通扩展：当前生产方向与原型路径已按用户明确决定更新，收尾不再重写 DESIGN token 或 sidecar。
 
 - 色板：继承刊页暖纸 `#f6f1e8`、褐墨 `#352d29`、酒红 `#743c49` 与细分隔线；gallery token 只留作历史。
 - 字体：标题、正文与操作采用完整 Tsanger YuYang W01–W05；正文 14px，紧凑标签按原型分层，标题在桌面与手机适配。

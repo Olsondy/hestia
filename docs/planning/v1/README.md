@@ -2,7 +2,7 @@
 
 状态：2026-10-25，测试边界、拆分和实现架构已获批准；总工单和 24 个子工单已发布，24 个原生父子关系、39 条原生阻塞关系及 ready-for-agent 标签已读回核验。用户已明确恢复开发，按依赖顺序推进，独立工作由子 Agent 并行；旧暂停说明已撤销。工单按定稿技术栈同步，具体远端读回信息见发布清单。
 
-[已批准总规格](spec.md) 按 to-spec 模板准备；以下每项均有独立完整正文。T 编号用于本地切片定位，真实编号见 [发布清单](../v1-published-issues.json)；总工单为 [#1](https://github.com/Olsondy/hestia/issues/1)。
+[已批准总规格](spec.md) 按 to-spec 模板准备；以下每项均有独立完整正文。T 编号用于本地切片定位，真实编号见 [发布清单](published-issues.json)；总工单为 [#1](https://github.com/Olsondy/hestia/issues/1)。
 
 ## 已批准测试边界
 

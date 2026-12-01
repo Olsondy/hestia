@@ -18,7 +18,7 @@ FIRST VIEWPORT: 常规桌面左约四分之一为项目导读，右约四分之�
 
 FORM: 用户钉住“家居杂志 + 空间主角 + 直接探索”，优先于 seed:c0bef4c1a3233222 的随机结构建议。code-led；无 approved raster comp，不以旧截图为设计目标。模型由既有真实几何提供，视角切换相机缓动，切换项目以横向揭示过渡保持方位；到工作台/展示承接当前项目、视角与昼夜。
 
-FINISH: fresh full review 检查作品是否真正成为主视域、切换是否改变真实空间、窄屏和抽屉可用性、状态衔接与事实标注；不能只检查样式差异。质量参照沿用 docs/editorial-references.md 中实际观察的案例机制，不声称达到获奖质量。
+FINISH: fresh full review 检查作品是否真正成为主视域、切换是否改变真实空间、窄屏和抽屉可用性、状态衔接与事实标注；不能只检查样式差异。质量参照沿用 docs/design/editorial-references.md 中实际观察的案例机制，不声称达到获奖质量。
 
 用户于 2026-10-19 授权在 shape 梳理后直接完成可操作页面；AI 使用演示助手。用户选择建筑展馆、家居杂志两个方向并做原型对比。这是当时原型对比范围；后续生产选择已收敛为 editorial，不再要求两种主题。工作台为 Operate，独立浏览页保留相同设计语言，以 3D 浏览为任务，代码实现。
 
@@ -46,6 +46,6 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 
 ## 历史：2026-10-19 editorial refinement（已被空间刊页取代）
 
-用户否定上一版配色、字体呈现与动效，明确保留杂志布局。本轮以既有代码为主改进：纸色与酒红、流式大号宋体标题、全屋与客厅局部模型封面，以及标题—封面—次级条目的错开入场。搜索和筛选不重放整页入场。实际参考及借鉴边界见 docs/editorial-references.md；没有 AI 新图像或采用参考站照片，所有封面来自当前模型。
+用户否定上一版配色、字体呈现与动效，明确保留杂志布局。本轮以既有代码为主改进：纸色与酒红、流式大号宋体标题、全屋与客厅局部模型封面，以及标题—封面—次级条目的错开入场。搜索和筛选不重放整页入场。实际参考及借鉴边界见 docs/design/editorial-references.md；没有 AI 新图像或采用参考站照片，所有封面来自当前模型。
 
-尺寸规则、最终语义 token 与动效时序以 DESIGN.md 和 .impeccable/design.json 为准。本轮独立 reviewer 结论在 docs/prototype-review.md 单独记录，不继承前轮 ship，也不将功能检查视为获奖品质证明。
+尺寸规则、最终语义 token 与动效时序以 DESIGN.md 和 .impeccable/design.json 为准。本轮独立 reviewer 结论在 docs/design/prototype-review.md 单独记录，不继承前轮 ship，也不将功能检查视为获奖品质证明。

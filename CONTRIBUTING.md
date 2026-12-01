@@ -2,7 +2,7 @@
 
 2026-10-25 最新确认：用户亲自将原型移入 `example/prototypes/projects`，保留该目录；生产 UI 只采用家居杂志（editorial），建筑展馆仅保留为原型历史。后文两方向的历史描述不构成生产双主题要求。
 
-先阅读 [AGENTS.md](AGENTS.md)、[已确认技术栈](docs/web-stack.md)、[工单与依赖](docs/planning/v1-issue-drafts/README.md) 和 [设计系统](DESIGN.md)。按真实依赖推进，验收通过后再关闭工单，不把合成验证视为真实模型或图纸验收。
+先阅读 [AGENTS.md](AGENTS.md)、[已确认技术栈](docs/web-stack.md)、[工单与依赖](docs/planning/v1/README.md) 和 [设计系统](DESIGN.md)。按真实依赖推进，验收通过后再关闭工单，不把合成验证视为真实模型或图纸验收。
 
 1. 使用 Node.js 22+ 与 `package.json` 指定的 pnpm，执行 `pnpm install --frozen-lockfile`；维护根目录 `pnpm-lock.yaml`。
 2. 原型修改 `example/prototypes/projects/src/`，生产应用修改 `apps/web` 及对应共享包；不要手改 `example/prototypes/projects/index.html` 或 `dist/index.html`。

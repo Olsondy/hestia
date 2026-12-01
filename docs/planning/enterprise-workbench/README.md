@@ -10,6 +10,7 @@
 | K01：软装风格目录、家具素材与多楼层布局 | [K01.md](K01.md) | 无 | [#52](https://github.com/Olsondy/hestia/issues/52) |
 | K02：整体方案：硬装 + 软装，客户切换软装风格 | [K02.md](K02.md) | K01 | [#53](https://github.com/Olsondy/hestia/issues/53) |
 | K03：Agent 接入企业工作空间 | [K03.md](K03.md) | K01 | [#54](https://github.com/Olsondy/hestia/issues/54) |
+| K04：企业方案保存家具布局，Agent 按房间重排 | [K04.md](K04.md) | K03 | [#74](https://github.com/Olsondy/hestia/issues/74) |
 | P02：企业工作台交互原型（需用户审阅） | [P02.md](P02.md) | 无 | [#45](https://github.com/Olsondy/hestia/issues/45) |
 | P03：H5 原型补充软装风格（需用户审阅） | [P03.md](P03.md) | 无 | [#55](https://github.com/Olsondy/hestia/issues/55) |
 | W01：工作台入口与成员登录 | [W01.md](W01.md) | P02 | [#46](https://github.com/Olsondy/hestia/issues/46) |
@@ -29,3 +30,5 @@
 - 最后 W06 扩展演示数据并联合验收（Agent 演示需联网，另备预先出好的方案）。
 
 2026-11-03 发布 #42–#51，同日按 ADR-0008 扩展为整体方案与 Agent，新增 #52–#57；阻塞关系与 `ready-for-agent` 标签已读回核验，见 [发布清单](published-issues.json)。发布工单不表示功能已实现。
+
+2026-12-01 按 ADR-0019“按房间移动或重排家具另立工单”发布 K04/#74：挂在总规格 #42 下，原生阻塞 #54（K03），`ready-for-agent` 已读回核验。发布工单不表示功能已实现。

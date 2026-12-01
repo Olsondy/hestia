@@ -108,6 +108,14 @@
         55,
         53
       ]
+    },
+    {
+      "key": "K04",
+      "number": 74,
+      "blockedBy": [
+        54
+      ],
+      "publishedOn": "2026-12-01"
     }
   ],
   "nativeSubIssuesVerified": true,

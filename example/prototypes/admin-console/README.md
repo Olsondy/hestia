@@ -1,6 +1,6 @@
 # 平台管理后台交互原型（AM-P）
 
-供产品负责人审阅平台管理后台的电脑端可点击原型：纯前端、演示数据、不接服务端，只用于审阅。依据 [ADR-0018](../../../docs/decisions/0018-admin-managed-models-per-enterprise-quota.md)，工单见 [AM-P](../../../docs/planning/model-management/AM-P.md)。
+供产品负责人审阅平台管理后台的电脑端可点击原型：纯前端、演示数据、不接服务端，只用于审阅。依据 [ADR-0018](../../../docs/decisions/0018-admin-managed-models-per-enterprise-quota.md)，工单见 [AM-P #66](https://github.com/Olsondy/hestia/issues/66)。
 
 视觉沿用企业工作台定稿的柔和中性 **B 悬浮**（[WEB_UI_DESIGN.md](../../../docs/design/WEB_UI_DESIGN.md)），样式在 `enterprise-workbench/src/style.css` 之上叠加 `src/style.css`，浅色与深色两套主题（默认跟随系统，页头可切换）。
 

@@ -15,7 +15,9 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 ## 开发任务约定
 
-- 开发顺序与阶段验收依据 [V1 实施计划](../planning/v1/development-plan.md)。
+- 工单与规格正文只放在 GitHub Issues，父子与阻塞关系使用 GitHub 原生关系；仓库内不另存工单正文、编号映射或工单表格（原 `docs/planning/` 已于 2026-12-02 删除，历史见 git）。Issue 正文不写仓库相对链接，引用工单用 `#编号`，引用 ADR 写名称。
+
+- 开发顺序与阶段验收依据 [V1 实施计划](../v1-development-plan.md)。
 - 每个任务包含：所属阶段、目标、范围、不包含项、前置依赖、相关 ADR/工具契约、验收标准与验证方式。
 - 按可独立验证的用户能力拆分任务，避免仅按前后端目录拆分。
 - 验证任务记录问题、实验方法、证据和结论；实现任务记录行为变化、验收结果和未完成项。

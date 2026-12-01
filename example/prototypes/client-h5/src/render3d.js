@@ -145,7 +145,8 @@ export function renderImage(floorId, scheme, w = 960, h = 760) {
 }
 
 // 简化 3D：三层体块剖切，房间地面贴当前方案石材。
-export function mountViewer(host, scheme, floorId, mode) {
+// sync（可选）：多个视图共用同一相机状态（对比时两边同步旋转）；不传时与原来一致。
+export function mountViewer(host, scheme, floorId, mode, sync) {
   if (!webglOK()) { host.innerHTML = '<p class="viewer-fallback">此浏览器不支持 WebGL，无法显示 3D 演示。</p>'; return () => {}; }
   const r = new THREE.WebGLRenderer({antialias: true});
   r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -180,21 +181,22 @@ export function mountViewer(host, scheme, floorId, mode) {
     root.add(g);
   });
   const cam = new THREE.PerspectiveCamera(36, 1, .1, 200);
-  let yaw = -.7, pitch = mode === 'floor' ? .95 : .55, auto = true, raf = 0;
+  const cam0 = {yaw: -.7, pitch: mode === 'floor' ? .95 : .55, auto: true}, st = sync ? Object.assign(sync, {...cam0, ...sync}) : cam0;
+  let raf = 0;
   const dist = mode === 'floor' ? 21 : 29, target = new THREE.Vector3(0, mode === 'floor' ? 0 : 3.4, 0);
   function size() { const {width, height} = host.getBoundingClientRect(); r.setSize(width, height, false); cam.aspect = width / Math.max(1, height); cam.updateProjectionMatrix(); }
-  function frame() {
-    if (auto) yaw += .0025;
-    cam.position.set(target.x + Math.sin(yaw) * Math.cos(pitch) * dist, target.y + Math.sin(pitch) * dist, target.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  function frame(ts) {
+    if (st.auto && st.ts !== ts) { st.yaw += .0025; st.ts = ts; } // 同一帧里多个同步视图只推进一次
+    cam.position.set(target.x + Math.sin(st.yaw) * Math.cos(st.pitch) * dist, target.y + Math.sin(st.pitch) * dist, target.z + Math.cos(st.yaw) * Math.cos(st.pitch) * dist);
     cam.lookAt(target); r.render(scene, cam); raf = requestAnimationFrame(frame);
   }
   let drag = null;
-  const down = e => { auto = false; drag = {x: e.clientX, y: e.clientY, yaw, pitch}; host.setPointerCapture(e.pointerId); };
-  const move = e => { if (!drag) return; yaw = drag.yaw - (e.clientX - drag.x) * .008; pitch = Math.min(1.3, Math.max(.15, drag.pitch + (e.clientY - drag.y) * .006)); };
+  const down = e => { st.auto = false; drag = {x: e.clientX, y: e.clientY, yaw: st.yaw, pitch: st.pitch}; host.setPointerCapture(e.pointerId); };
+  const move = e => { if (!drag) return; st.yaw = drag.yaw - (e.clientX - drag.x) * .008; st.pitch = Math.min(1.3, Math.max(.15, drag.pitch + (e.clientY - drag.y) * .006)); };
   const up = () => { drag = null; };
   host.addEventListener('pointerdown', down); host.addEventListener('pointermove', move); host.addEventListener('pointerup', up);
   const ro = new ResizeObserver(size); ro.observe(host); size();
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) auto = false;
-  frame();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) st.auto = false;
+  frame(performance.now());
   return () => { cancelAnimationFrame(raf); ro.disconnect(); r.dispose(); r.forceContextLoss(); r.domElement.remove(); };
 }

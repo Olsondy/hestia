@@ -6,7 +6,7 @@ import {swatchURL} from '../../client-h5/src/stone.js';
 import {renderImage, mountViewer} from '../../client-h5/src/render3d.js';
 import {member, followName, followOrder, statusInfo, seedLeads, lastEvent, needsAction, seedAI, aiUsage, supportAgent, seedVisits} from './data.js';
 
-const KEY = 'hestia.enterprise-workbench.v5';
+const KEY = 'hestia.enterprise-workbench.v6';
 const XP = {gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M21 21l-5-5', spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 1.8 1.8.7-1.8.7L19 22l-.7-1.8-1.8-.7 1.8-.7z',
   panel: 'M3 4h18v16H3zM9 4v16', sun: 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0', moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z'};
 const ic = (n, s = 18) => XP[n] ? `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${XP[n]}"/></svg>` : icon(n, s);
@@ -137,36 +137,67 @@ function LeadsScreen(q) {
 }
 
 // 线索详情 = 方案工作台：画面铺满，左侧方案与客户面板、右侧 Agent 助手
-const candidateOf = l => l.agent?.candidate || null;
-const schemesOf = l => [...(l.schemes || []), ...(candidateOf(l) ? [{...candidateOf(l), candidate: true}] : [])];
+// 工作方案 W：当前对话的工作方案在画面上显示的那一版（运行中是正在生成的下一版）；H：临时以只读方式显示历史对话里的某一版
+const candidateOf = l => { const A = l.agent, w = A?.work;
+  if (A?.draft) return {...A.draft, id: 'W', title: A.draft.title || w?.title || '工作方案', work: true, candidate: true, building: true, n: (w?.versions.length || 0) + 1};
+  if (!w?.versions.length) return null;
+  const n = Math.min(uiOf(l).ver || w.versions.length, w.versions.length);
+  return {...w.versions[n - 1], id: 'W', work: true, candidate: true, n, latest: n === w.versions.length}; };
+const peekOf = l => { const p = uiOf(l).peek, v = p && versionOf(l, p.conv, p.n); return v ? {...v, id: 'H', work: false, archived: true, candidate: true, n: p.n} : null; };
+const schemesOf = l => [...(l.schemes || []), ...[candidateOf(l), peekOf(l)].filter(Boolean)];
+// 对比：key 为 ver:n（当前工作方案的某一版）或 scheme:A（线索方案）
+const cmpScheme = (l, key) => { const [k, v] = (key || '').split(':'); return k === 'ver' ? versionOf(l, l.agent?.convId, +v) : (l.schemes || []).find(x => x.id === v) || null; };
+function defaultLeft(l, s) { const w = l.agent?.work;
+  if (s?.work) return s.n > 1 ? `ver:${s.n - 1}` : w.versions[0].base || `scheme:${l.schemes?.[0]?.id}`;
+  return w?.versions.length ? `ver:${w.versions.length}` : `scheme:${(l.schemes || []).find(x => x.id !== s?.id)?.id || 'A'}`; }
+const imgAttrs = (l, x) => x.archived ? `data-peek="${l.id}" data-n="${x.n}"` : x.work ? `data-cand="${l.id}" data-n="${x.n}${x.building ? 'b' : ''}"` : x.ver ? `data-ver="${x.ver}"` : `data-lead="${l.id}" data-scheme="${x.id}"`;
+function CompareStage(l, cmp, view, ui) {
+  const L = cmp.left, R = cmp.right, la = L.work ? `data-ver="${l.id}:${l.agent.convId}:${L.n}"` : `data-lead="${l.id}" data-scheme="${L.id}"`;
+  const tags = `<span class="cmp__tag cmp__tag--l">${label(L)}</span><span class="cmp__tag cmp__tag--r">${label(R)}</span>`;
+  if (view === '3d') return `<div class="cmp3d"><div class="cmp3d__pane"><div class="stage__3d" data-viewer="${l.id}" data-floor="${ui.floor}" data-side="left" aria-label="${label(L)} 3D"></div><span class="cmp__tag">${label(L)}</span></div>
+    <div class="cmp3d__pane"><div class="stage__3d" data-viewer="${l.id}" data-floor="${ui.floor}" data-side="right" aria-label="${label(R)} 3D"></div><span class="cmp__tag">${label(R)}</span></div></div>`;
+  return `<div class="cmp" data-cmp style="--split:${ui.split != null ? `${ui.split}%` : 'var(--cx)'}"><img class="cmp__img" data-render="${ui.floor}" ${imgAttrs(l, R)} data-w="1600" data-h="900" alt="${label(R)} 效果图">
+    <div class="cmp__left"><img class="cmp__img" data-render="${ui.floor}" ${la} data-w="1600" data-h="900" alt="${label(L)} 效果图"></div>
+    <div class="cmp__line"><button type="button" class="cmp__handle" data-cmp-handle aria-label="拖动分割线对比；也可以用左右方向键">${icon('chevron', 14)}</button></div>${tags}</div>`;
+}
+function CompareBar(l, cmp) {
+  const w = l.agent?.work, R = cmp.right, rightKey = R.work ? `ver:${R.n}` : `scheme:${R.id}`;
+  const opts = [...(w?.versions || []).map(v => [`ver:${v.n}`, `v${v.n}`]), ...(l.schemes || []).map(x => [`scheme:${x.id}`, `方案 ${x.id}`])].filter(([k]) => k !== rightKey);
+  return `<div class="caption cmp-bar"><b>对比</b><span class="cmp-bar__opts" role="radiogroup" aria-label="左边">${opts.map(([k, t]) => `<button class="chip" role="radio" aria-checked="${uiOf(l).cmp.left === k}" data-act="cmp-left" data-v="${k}">${t}</button>`).join('')}</span><span class="cmp-bar__vs">↔ ${label(R)}</span><button type="button" class="text-link" data-act="cmp-exit">退出对比</button></div>`;
+}
 const uiOf = l => { const u = state.ui[l.id] ||= {}; return Object.assign(u, {scheme: u.scheme || confirmed(l)?.text.match(/方案 (\w)/)?.[1] || 'A', floor: u.floor || 'f1', view: u.view || 'image', tab: u.tab || 'scheme', left: u.left ?? true, agent: u.agent ?? false}); };
 function WorkspaceScreen(l) {
   const ui = uiOf(l), list = schemesOf(l), floors = list.length ? floorsOf(l) : [];
   if (narrow() && ui.left && ui.agent) ui.left = false;
   if (floors.length && !floors.some(f => f.id === ui.floor)) ui.floor = floors[0].id;
   if (list.length && !list.some(x => x.id === ui.scheme)) ui.scheme = list[0].id;
-  const s = list.find(x => x.id === ui.scheme), conf = confirmed(l), a = needsAction(l), confId = conf?.text.match(/方案 (\w)/)?.[1];
+  const listed = list.filter(x => !x.archived), s = list.find(x => x.id === ui.scheme), conf = confirmed(l), a = needsAction(l), confId = conf?.text.match(/方案 (\w)/)?.[1];
   const floorName = villa.floors.find(f => f.id === ui.floor).name, view = s ? ui.view : (l.source === 'sample' ? '3d' : 'plan');
   const blocked = l.status === 'assist' ? '图纸完成辅助转换后，才能让 Agent 出方案。' : '';
-  const hidden = s && (s.candidate || s.pending);
+  const hidden = s && (s.candidate || s.pending), w = l.agent?.work;
+  const cmpL = ui.cmp && s && !s.building && !s.archived && l.agent?.status !== 'running' && cmpScheme(l, ui.cmp.left), cmp = cmpL && view !== 'plan' ? {left: cmpL, right: s} : null;
   // 画面
-  const media = view === 'image' ? `<img class="stage__img" data-render="${ui.floor}" data-lead="${l.id}" data-scheme="${s.id}"${s.candidate ? ` data-cand="${l.id}"` : ''} data-w="1600" data-h="900" alt="方案 ${s.id} 效果图（示意）">`
+  const media = cmp ? CompareStage(l, cmp, view, ui) : view === 'image' ? `<img class="stage__img"${stageURL ? ` src="${stageURL}"` : ''} data-render="${ui.floor}" ${imgAttrs(l, s)} data-w="1600" data-h="900" alt="${esc(label(s))} 效果图（示意）">`
     : view === '3d' ? `<div class="stage__3d" data-viewer="${l.id}" data-floor="${ui.floor}" aria-label="${floorName} 3D 视图，拖动旋转"></div>`
       : `<div class="stage__plan">${l.status === 'review' ? `<div class="levels">${villa.floors.map(fl => `<figure><div class="plan-box">${planSVG(fl.id, l.facets)}</div><figcaption>${fl.name}</figcaption></figure>`).join('')}</div><p>自动转换的户型 · 核对后生成待审方案</p>` : '<p>图纸需要辅助转换，导入户型并生成方案后在这里显示</p>'}</div>`;
-  const caption = `<div class="caption"><b>${s ? `${s.candidate ? 'Agent 候选' : '方案'} ${s.id} · ${esc(s.title)}` : '还没有方案'}</b><span>${s ? `${hidden ? '客户不可见' : `修订 ${l.revisions?.[s.id] || 1}${s.id === confId ? ' · 客户已确认' : ''}`} · ${floorName} · ${view === 'image' ? '效果图示意' : '拖动旋转'}` : view === '3d' ? '示例别墅 · 未铺石材 · 拖动旋转' : '平面示意'}</span></div>`;
+  const name = !s ? '还没有方案' : s.archived ? `历史对话 · 工作方案 v${s.n} · ${esc(s.title)}` : s.work ? `工作方案 v${s.n}${s.building || s.latest ? '' : '（历史版本）'} · ${esc(s.title)}` : `方案 ${s.id} · ${esc(s.title)}`;
+  const caption = cmp ? CompareBar(l, cmp) : `<div class="caption"><b>${name}</b><span>${s ? `${s.building ? '生成中 · 客户不可见' : s.archived ? '只读 · 已归档' : s.work ? `客户不可见${adoptedText(w, s.n)}` : hidden ? '客户不可见' : `修订 ${l.revisions?.[s.id] || 1}${s.id === confId ? ' · 客户已确认' : ''}`} · ${floorName} · ${view === 'image' ? '效果图示意' : '拖动旋转'}` : view === '3d' ? '示例别墅 · 未铺石材 · 拖动旋转' : '平面示意'}</span></div>`;
   const toolbar = `<div class="toolbar" role="toolbar" aria-label="画面">
     <button class="tool" aria-pressed="${ui.left}" data-act="left" aria-label="${ui.left ? '收起方案面板' : '打开方案面板'}">${ic('panel', 18)}</button>
     ${floors.length > 1 ? `<span class="toolbar__sep"></span><div class="segmented segmented--bare">${floors.map(f => `<button aria-pressed="${ui.floor === f.id}" data-act="floor" data-v="${f.id}">${f.name}</button>`).join('')}</div>` : ''}
     ${s ? `<span class="toolbar__sep"></span><div class="segmented segmented--bare">${[['image', '效果图', 'image'], ['3d', '3D', 'cube']].map(([v, t, i]) => `<button aria-pressed="${ui.view === v}" data-act="view" data-v="${v}">${ic(i, 15)}${t}</button>`).join('')}</div>` : ''}
+    ${s?.work && w?.versions.length > 1 && !s.building ? `<span class="toolbar__sep"></span><div class="segmented segmented--bare" role="radiogroup" aria-label="版本">${w.versions.slice(-5).map(v => `<button role="radio" aria-checked="${v.n === s.n}" aria-pressed="${v.n === s.n}" data-act="ver" data-v="${v.n}"${w.adopted?.n === v.n ? ` title="已采用为方案 ${w.adopted.scheme}"` : ''}>v${v.n}${w.adopted?.n === v.n ? '<i class="ver-dot"></i>' : ''}</button>`).join('')}</div>` : ''}
+    ${s && !s.building && !s.archived && listed.length > 1 && view !== 'plan' ? `<button class="tool tool--label" aria-pressed="${!!cmp}" data-act="cmp">${icon('layers', 15)} 对比</button>` : ''}
     <span class="toolbar__sep"></span><button class="tool tool--label" aria-pressed="${ui.agent && !blocked}" data-act="agent"${blocked ? ` disabled title="${blocked}"` : ''}>${ic('spark', 16)} Agent</button></div>`;
   // 左侧面板
   const facetsHere = s ? l.facets.filter(id => facetById[id].floor === ui.floor && s.finishes[id]) : [];
   const soft = s && softById[s.soft];
-  const schemeTab = list.length ? `<ul class="schemes">${list.map(x => { const fid = l.facets.find(id => x.finishes[id]); return `<li><button class="scheme${x.candidate ? ' scheme--cand' : ''}" aria-pressed="${x.id === s.id}" data-act="scheme" data-v="${x.id}">
-        <img class="scheme__thumb" data-render="f1" data-lead="${l.id}" data-scheme="${x.id}"${x.candidate ? ` data-cand="${l.id}"` : ''} data-w="200" data-h="140" alt="">
-        <span class="scheme__main"><b>${x.id} · ${esc(x.title)}</b><small>${softById[x.soft]?.name || '—'} · ${fid ? stoneById[x.finishes[fid].stone].name : '—'}</small></span>
-        <span class="scheme__meta">${x.id === confId ? '客户已确认' : x.candidate ? Tag('候选', true) : x.pending ? Tag('待审', true) : `修订 ${l.revisions?.[x.id] || 1}`}</span></button></li>`; }).join('')}</ul>
-      <section class="sect" style="margin-top:22px"><h3 class="sect__title">${floorName}硬装<small>${s.candidate ? 'Agent 候选' : `方案 ${s.id}`}</small></h3>${facetsHere.map(id => `<div class="kv"><span>${facetById[id].name}</span><b><i class="sw" style="background-image:url(${swatchURL(s.finishes[id].stone, 32)})"></i>${finishLine(id, s.finishes[id])}</b></div>`).join('') || '<p class="muted small">本层没有铺贴饰面</p>'}</section>
+  const schemeTab = listed.length ? `<ul class="schemes">${listed.map(x => { const fid = l.facets.find(id => x.finishes[id]); return `<li><button class="scheme${x.candidate ? ' scheme--cand' : ''}" aria-pressed="${x.id === s.id}" data-act="scheme" data-v="${x.id}">
+        <img class="scheme__thumb" data-render="f1" ${imgAttrs(l, x)} data-w="200" data-h="140" alt="">
+        <span class="scheme__main"><b>${x.work ? `工作方案 · ${esc(x.title)}` : `${x.id} · ${esc(x.title)}`}</b><small>${softById[x.soft]?.name || '—'} · ${fid ? stoneById[x.finishes[fid].stone].name : '—'}</small></span>
+        <span class="scheme__meta">${x.id === confId ? '客户已确认' : x.work ? (x.building ? Tag('生成中', true) : Tag(`v${w.versions.length}`, true)) : x.pending ? Tag('待审', true) : `修订 ${l.revisions?.[x.id] || 1}`}</span></button></li>`; }).join('')}</ul>
+      ${s.origin && l.agent && convById(l.agent, s.origin.conv) ? `<p class="origin">${ic('spark', 14)}<span>来自 Agent 对话 · ${day(s.origin.at || Date.now())}</span><button type="button" class="text-link" data-act="hist-from" data-v="${s.id}">查看对话</button></p>` : ''}
+      <section class="sect" style="margin-top:22px"><h3 class="sect__title">${floorName}硬装<small>${s.work ? `工作方案 v${s.n}` : s.archived ? `历史版本 v${s.n}` : `方案 ${s.id}`}</small></h3>${facetsHere.map(id => `<div class="kv"><span>${facetById[id].name}</span><b><i class="sw" style="background-image:url(${swatchURL(s.finishes[id].stone, 32)})"></i>${finishLine(id, s.finishes[id])}</b></div>`).join('') || '<p class="muted small">本层没有铺贴饰面</p>'}</section>
       ${soft ? `<section class="sect"><h3 class="sect__title">软装 · ${soft.name}</h3><p class="muted small">${esc(soft.line)}</p>${villa.floors.find(f => f.id === ui.floor).rooms.map(r => r.name).filter(n => soft.rooms[n]).map(n => `<div class="kv"><span>${n}</span><b>${esc(soft.rooms[n])}</b></div>`).join('')}<div class="palette">${Object.values(soft.palette).map(c => `<i style="background:${c}"></i>`).join('')}</div></section>` : ''}`
     : `<p class="muted">${l.status === 'review' ? '图纸已自动转换，核对后生成待审方案。' : l.status === 'assist' ? '图纸不能自动识别，需要导入整理好的户型。' : '还没有方案。可以打开 Agent 助手，让它在企业目录内出整体方案。'}</p>`;
   const clientTab = `<section class="sect"><div class="kv"><span>客户</span>${l.customer ? `<b class="phone-full">${spacedPhone(l.customer.phone)}</b><small class="muted">${esc(l.customer.name || '未留称呼')} · 已验证手机号</small>` : '<b class="muted">尚未绑定</b>'}</div>
@@ -186,7 +217,10 @@ function WorkspaceScreen(l) {
     ${!l.shares.length && !l.customer ? '<p class="muted small">还没有分享。</p>' : ''}
     ${l.schemes && l.status === 'published' ? `<div style="margin-top:12px">${Btn('新建分享', {kind: 'secondary', sm: true, act: 'share', v: l.id, lead: 'plus'})}</div>` : ''}
     ${l.history.length ? `<section class="sect"><h3 class="sect__title">记录</h3><ol class="feed">${[...l.history].reverse().map(h => `<li><time>${clock(h.at)}</time><span>${esc(h.text)}</span></li>`).join('')}</ol></section>` : ''}`;
-  const foot = s?.candidate ? `<span class="hint">候选客户看不到。采用后成为待审方案 D，核对后再发布。</span>${Btn('放弃候选', {kind: 'secondary', act: 'agent-discard'})}${Btn('采用为待审方案', {grow: true, act: 'confirm', k: 'adopt', v: l.id})}`
+  const foot = s?.archived ? `<span class="hint">历史对话里的版本，只读，不能采用。</span>${Btn('回到当前画面', {kind: 'secondary', grow: true, act: 'peek-close'})}`
+    : s?.work ? (s.building ? `<span class="hint">Agent 正在生成 v${s.n}，完成后可以采用。</span>${Btn('采用为待审方案', {grow: true, disabled: true})}`
+      : w.adopted?.n === s.n ? `<span class="hint">v${s.n} 已采用为方案 ${w.adopted.scheme}。继续和 Agent 改出新版本后，可以再采用来更新它。</span>${Btn(`查看方案 ${w.adopted.scheme}`, {kind: 'secondary', grow: true, act: 'scheme', v: w.adopted.scheme})}`
+        : `<span class="hint">工作方案客户看不到。${w.adopted ? `采用后更新方案 ${w.adopted.scheme}（现在是 v${w.adopted.n}）` : '采用后成为待审方案'}，核对后再发布。</span>${Btn(`采用 v${s.n}`, {grow: true, act: 'confirm', k: 'adopt', v: `${l.id}:${s.n}`})}`)
     : s?.pending ? `<span class="hint">待审方案 ${s.id} 客户看不到。核对效果图与清单后发布。</span>${Btn(`发布方案 ${s.id}`, {grow: true, act: 'confirm', k: 'publishD', v: `${l.id}:${s.id}`})}`
       : l.status === 'review' ? `<span class="hint">图纸自动转换的结果需要核对后才能发布给客户。</span>${Btn('审核并发布', {grow: true, href: `/lead/${l.id}/review`})}`
         : l.status === 'assist' ? `<span class="hint">这份图纸不能自动识别，需要导入整理好的户型。</span>${Btn('辅助转换', {grow: true, href: `/lead/${l.id}/assist`})}`
@@ -199,18 +233,11 @@ function WorkspaceScreen(l) {
         <div class="segmented">${tabs.map(([k, t]) => `<button aria-pressed="${ui.tab === k}" data-act="tab" data-v="${k}">${t}</button>`).join('')}</div></header>
       <div class="float__body">${ui.tab === 'scheme' ? schemeTab : ui.tab === 'client' ? clientTab : shareTab}</div>${foot ? `<footer class="float__foot">${foot}</footer>` : ''}</aside>` : '';
   const agent = ui.agent && !blocked ? AgentPanel(l, s) : '';
-  return Shell(`<section class="canvas${ui.left ? ' has-left' : ''}${agent ? ' has-right' : ''}"><div class="stage">${media}</div>${caption}${left}${agent}${toolbar}</section>`, 'leads');
+  return Shell(`<section class="canvas${ui.left ? ' has-left' : ''}${agent ? ' has-right' : ''}"><div class="stage${s?.building ? ' is-building' : ''}${cmp ? ' is-cmp' : ''}${l.agent?.status === 'running' ? ' is-busy' : ''}">${media}${BusyLayer(l)}</div>${caption}${FocusLayer(l, cmp)}${left}${agent}${toolbar}</section>`, 'leads');
 }
 
 // Agent 助手：辅助面板，以当前方案为起点，结果作为候选进入同一画面
 const prompts = ['客厅大气一点，二层主卧做新中式', '整体换成轻奢风，地面保持浅色', '客厅地面用爵士白大板'];
-function agentPlan(text) {
-  if (/爵士白/.test(text)) return {rejected: '企业石材库中没有「爵士白」。可选的浅色石材：雅士白、鱼肚白。要改用鱼肚白大板吗？'};
-  const lux = /轻奢/.test(text);
-  return {soft: lux ? 'luxury' : 'chinese', stones: lux ? ['yudu', 'heijin'] : ['feiwang', 'yashi'], title: lux ? '浅色轻奢' : '雅致新中式', theme: lux ? 0 : 1,
-    steps: ['读取 9 处饰面与企业目录（石材 6 款、软装风格 3 套）', lux ? '硬装：客厅、餐厅地面 鱼肚白 750×1500 直铺，黑金花波打线' : '硬装：客厅、餐厅地面 雅士白 800×800 斜铺，黑金花波打线；背景墙 啡网纹工字铺',
-      lux ? '软装：轻奢（弧形丝绒沙发、大理石金属茶几、浅色长毛地毯）' : '软装：客厅新中式（圈椅、长条茶几、屏风），二层主卧实木架子床', '排版与家具碰撞校验：通过，1 条窄条提示', '出图：客厅、起居厅、茶室']};
-}
 // 模型（ADR-0018）：成员只在企业已启用的模型里选；额度用完、模型不可用、企业未开通时如实说明，不模拟结果、不自动换模型
 const yuan = cents => `¥${(cents / 100).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
 const usable = () => state.ai.models.filter(m => m.enabled && m.platform === 'ok');
@@ -230,38 +257,229 @@ function ModelBar(A, block) {
   return `<div class="model-bar">${menu}<button type="button" class="model-pick${bad ? ' model-pick--bad' : ''}" data-act="model-menu" aria-haspopup="listbox" aria-expanded="${state.modelMenu}"><span class="muted">模型</span><b>${esc(m?.name || '请选择')}</b>${bad ? '<em>不可用</em>' : ''}${icon('down', 14)}</button>
     <span class="model-bar__left${block === 'quota' ? ' danger' : ''}">${block === 'quota' ? '本月额度已用完' : state.ai.quota == null ? '本月额度不限' : `本月剩余 <span class="num">${yuan(quotaLeft())}</span>`}</span></div>`;
 }
+// ---------- 对话（ADR-0020 修订）：始终一个窗口，先后多段对话；只有成员点「开始新对话」才结束当前对话，结束后只读、不能恢复。
+// 记忆由 Agent 在后台维护，不在界面展示；界面展示的是对话本身和设计过程。
+const day = t => { const d = new Date(t); return `${d.getMonth() + 1} 月 ${d.getDate()} 日`; };
+
+// ---------- 设计过程（原型模拟）：每一步对应一次真实的工具调用，带业务引用（饰面、石材、风格、校验位置），画面跟随 Agent 正在处理的地方。
+const sec = ms => `${(ms / 1000).toFixed(1)} s`;
+const floorFin = (stone, spec, layout) => ({stone, spec, layout, border: true, borderStone: 'heijin'});
+function designPlan(text) {
+  if (/爵士白/.test(text)) return {title: null, reply: '企业石材库中没有「爵士白」，这一轮没有生成候选。最接近的是雅士白和鱼肚白，鱼肚白有 750×1500 大板。要改用鱼肚白大板吗？', steps: [
+    {kind: 'understand', title: '理解要求', sum: '客厅地面 · 爵士白大板', rows: [['范围', '一层客厅地面'], ['要求', '爵士白 · 大板']], facets: ['f1-living'], floor: 'f1', tool: 'read_lead', ms: 800},
+    {kind: 'select', title: '选石材', sum: '企业石材库没有「爵士白」', fail: true, facets: ['f1-living'], floor: 'f1', tool: 'search_stones', ms: 900,
+      picks: [['no', null, '爵士白', '不在企业石材库，不能用目录外的石材'], ['alt', 'yashi', '雅士白', '白底细灰纹，观感最接近'], ['alt', 'yudu', '鱼肚白', '白底舒展灰纹，有 750×1500 大板']]}]};
+  const lux = /轻奢/.test(text);
+  const [floorStone, spec, layout, wall, soft, title] = lux ? ['yudu', '750x1500', 'straight', {stone: 'yudu', spec: '1200x2400', layout: 'straight'}, 'luxury', '浅色轻奢']
+    : ['yashi', '800x800', 'diagonal', {stone: 'feiwang', spec: '600x1200', layout: 'running'}, 'chinese', '雅致新中式'];
+  const tileLine = `${stoneById[floorStone].name} ${specLabel(spec)} ${layoutName[layout]} · 黑金花波打线`;
+  return {title, reply: `候选「${title}」已放到画面里：硬装与软装都通过校验，客户看不到。可以继续调整，或在左侧采用为待审方案。`, steps: [
+    {kind: 'understand', title: '理解要求', sum: lux ? '整体轻奢 · 地面保持浅色' : '客厅要大气 · 二层主卧新中式', facets: ['f1-living', 'f1-dining', 'f1-wall'], floor: 'f1', tool: 'read_lead', ms: 1100,
+      rows: lux ? [['范围', '一层客厅、餐厅地面 · 客厅背景墙 · 全屋软装'], ['要求', '轻奢 · 地面浅色'], ['保留', '二、三层铺贴不动']]
+        : [['范围', '一层客厅、餐厅地面 · 客厅背景墙 · 全屋软装'], ['要求', '大气：大规格、深色收边 · 新中式'], ['保留', '二、三层铺贴不动']]},
+    {kind: 'select', title: '选石材', sum: lux ? '鱼肚白大板，黑金花只做收边' : '雅士白 + 啡网纹，黑金花收边', facets: ['f1-living', 'f1-dining', 'f1-wall'], floor: 'f1', tool: 'search_stones', ms: 1200,
+      picks: lux ? [['ok', 'yudu', '鱼肚白 750×1500', '浅色大板，轻奢常用，规格在供货范围内'], ['ok', 'heijin', '黑金花', '只做波打线，地面仍是浅色'], ['no', 'feiwang', '啡网纹', '深色大面，违背“地面保持浅色”'], ['no', 'huimu', '灰木纹', '木纹偏自然风，和轻奢不搭']]
+        : [['ok', 'yashi', '雅士白 800×800', '浅底衬托新中式木色，规格在供货范围内'], ['ok', 'feiwang', '啡网纹 600×1200', '背景墙用深色网纹，呼应实木家具'], ['ok', 'heijin', '黑金花', '只做波打线，给客厅一圈“大气”的边'], ['no', 'shaanna', '莎安娜米黄', '偏暖黄，和红木色相冲']]},
+    {kind: 'tile', title: '铺贴', sum: `客厅地面 · ${tileLine}`, facets: ['f1-living'], floor: 'f1', tool: 'check_scheme', ms: 1000, apply: {'f1-living': floorFin(floorStone, spec, layout)},
+      rows: [['理由', lux ? '大板直铺缝少，显得干净利落' : '斜铺拉长纵深，波打线让客厅有完整的边界']]},
+    {kind: 'tile', title: '铺贴', sum: '餐厅地面 · 与客厅同款，连续铺贴', facets: ['f1-dining'], floor: 'f1', tool: 'check_scheme', ms: 900, apply: {'f1-dining': floorFin(floorStone, spec, layout)}},
+    {kind: 'tile', title: '铺贴', sum: `客厅背景墙 · ${stoneById[wall.stone].name} ${specLabel(wall.spec)} ${layoutName[wall.layout]}`, facets: ['f1-wall'], floor: 'f1', tool: 'check_scheme', ms: 900, apply: {'f1-wall': wall}},
+    {kind: 'check', title: '校验', sum: '通过 · 1 处提示', facets: ['f1-dining'], floor: 'f1', tool: 'check_scheme', ms: 900, marker: [9.5, 4.8],
+      rows: [['冲突', '无'], ['提示', lux ? '餐厅门口大板切出 120 mm 窄条，建议由门口起铺' : '餐厅门口斜铺切出 58 mm 窄条，建议由门口起铺']]},
+    {kind: 'furnish', title: '软装', sum: `${softById[soft].name} · 客厅换 5 件，补 2 件陈设`, facets: ['f1-living'], floor: 'f1', tool: 'furnish', ms: 1200, soft,
+      rows: [['客厅', softById[soft].rooms.客厅], ['二层主卧', softById[soft].rooms.主卧], ['跳过', '餐厅落地灯放不下，已记为提示']]},
+    {kind: 'render', title: '出图', sum: '客厅 · 起居厅 · 茶室', facets: [], floor: 'f1', tool: 'propose_scheme', ms: 1600, renders: ['f1', 'f2', 'f3']},
+  ]};
+}
+const stepFor = (st, status) => ({...st, status});
+function applyStep(cand, st) { return {...cand, finishes: {...cand.finishes, ...(st.apply || {})}, soft: st.soft || cand.soft}; }
+// 方案的称呼：工作方案的某一版写成 v2，线索方案写成「方案 A」
+const label = x => !x ? '空白户型' : x.work || x.archived ? `v${x.n}` : `方案 ${x.id}`;
+const sameDesign = (a, b) => !!a && !!b && a.soft === b.soft && JSON.stringify(a.finishes) === JSON.stringify(b.finishes);
+const finText = f => !f ? '未铺' : `${stoneById[f.stone].name}${f.spec ? ` ${specLabel(f.spec)}` : ''}${f.layout ? ` ${layoutName[f.layout]}` : ''}`;
+function changesOf(a, b) {
+  const ids = [...new Set([...Object.keys(a?.finishes || {}), ...Object.keys(b.finishes)])].filter(id => JSON.stringify(a?.finishes?.[id]) !== JSON.stringify(b.finishes[id]));
+  return {ids, lines: [...ids.map(id => `${facetById[id].name}：${finText(a?.finishes?.[id])} → ${finText(b.finishes[id])}`), ...(a?.soft !== b.soft ? [`软装：${softById[a?.soft]?.name || '无'} → ${softById[b.soft].name}`] : [])]};
+}
+function diffLine(base, cand) {
+  const c = changesOf(base, cand);
+  return `相比${label(base)}：改了 ${c.ids.length} 处饰面${cand.soft !== base?.soft ? `，软装换为${softById[cand.soft].name}` : ''}，其余不变`;
+}
+// 一轮设计（场景与实时运行共用的确定性结果）：在 base 上按步骤改，得到这一轮的方案
+function completedRun(text, base, model = '深度设计') {
+  const plan = designPlan(text);
+  let cand = {title: plan.title, soft: base?.soft || 'modern', finishes: {...(base?.finishes || {})}};
+  plan.steps.forEach(st => { cand = applyStep(cand, st); });
+  return {plan, msg: {role: 'ai', model, trace: plan.steps.map(st => stepFor(st, st.fail ? 'fail' : 'done')), text: plan.reply}, scheme: plan.title ? cand : null};
+}
+// 闭环：一段对话围绕一个工作方案；每轮改了方案（写入成功、通过校验、和上一版不同）就自动成为新的一版；采用是唯一的确认
+function recordVersion(work, scheme, base, mi, at = Date.now()) {
+  const latest = work.versions.at(-1);
+  if (latest && sameDesign(latest, scheme)) return {same: latest.n};
+  const n = work.versions.length + 1, baseKey = base ? (base.work ? `ver:${base.n}` : `scheme:${base.id}`) : null;
+  work.versions = [...work.versions, {n, title: scheme.title, finishes: scheme.finishes, soft: scheme.soft, mi, at, base: baseKey, baseLabel: label(base)}];
+  work.title = scheme.title;
+  return {n};
+}
+// 场景用：按顺序跑几轮，每轮基于上一版
+function demoConv(l, texts, startMinutesAgo = 50) {
+  let base = l.schemes?.[0] || null; const messages = [], work = {title: '', versions: [], adopted: null};
+  texts.forEach((t, k) => {
+    const at = Date.now() - (startMinutesAgo - k * 8) * 60e3, {msg, scheme} = completedRun(t, base);
+    messages.push({role: 'user', text: t});
+    if (scheme) {
+      const r = recordVersion(work, scheme, base, messages.length, at);
+      if (r.same) Object.assign(msg, {same: r.same, text: `结果和 v${r.same} 相同，没有生成新版本。`});
+      else { Object.assign(msg, {result: {n: r.n}, diff: diffLine(base, scheme)}); base = {...work.versions[r.n - 1], id: 'W', work: true}; }
+    }
+    messages.push(msg);
+  });
+  return {messages, work: work.versions.length ? work : null};
+}
+const pickMark = {ok: '选用', no: '排除', alt: '可替代'};
+// 某段对话里某一版的方案数据（当前对话或历史对话）
+const versionOf = (l, convId, n) => { const v = convById(l.agent, convId)?.work?.versions[n - 1]; return v && {...v, id: 'W', work: true}; };
+function traceHTML(l, m, ref, mi) {
+  const finished = !m.trace.some(st => st.status === 'now'), n = m.result?.n;
+  const detail = !!uiOf(l).detail, total = m.trace.filter(st => st.status !== 'todo').reduce((a, st) => a + st.ms, 0);
+  const steps = m.trace.map((st, si) => {
+    const open = st.status === 'now' || st.status === 'fail' || st.status === 'done' && (['understand', 'select', 'check', 'render'].includes(st.kind) || m.open === si);
+    const imgs = st.renders && st.status === 'done' && n;
+    const body = !open ? '' : `<div class="trace__body">
+      ${st.rows ? st.rows.map(([k, v]) => `<div class="trace__row"><span>${k}</span><b>${esc(v)}</b></div>`).join('') : ''}
+      ${st.picks ? `<ul class="trace__picks">${st.picks.map(([mark, id, name, why]) => `<li class="pick pick--${mark}">${id ? `<i class="sw" style="background-image:url(${swatchURL(id, 32)})"></i>` : '<i class="sw sw--none"></i>'}<span><b>${esc(name)}</b><em>${pickMark[mark]}</em><small>${esc(why)}</small></span></li>`).join('')}</ul><p class="trace__note">取舍理由由 Agent 给出</p>` : ''}
+      ${st.renders && (st.status !== 'done' || n) ? `<div class="trace__renders">${st.renders.map(f => imgs ? `<img data-render="${f}" data-ver="${l.id}:${ref}:${n}" data-w="192" data-h="128" alt="${villa.floors.find(x => x.id === f).name}效果图">` : '<span class="trace__ph"></span>').join('')}</div>` : ''}
+      ${st.status === 'now' && st.kind === 'understand' ? '<p class="trace__note">理解得不对？随时点「停止」，补充后再发。</p>' : ''}</div>`;
+    const tool = detail && st.status !== 'todo' ? `<small class="trace__tool"><span class="mono">${st.tool}</span>${st.status === 'now' ? ' · 进行中' : ` · ${sec(st.ms)}`}</small>` : '';
+    const head = `<b>${st.title}</b><span>${esc(st.sum)}</span>`;
+    return `<li class="trace__step is-${st.status}">${st.status === 'todo' ? `<div class="trace__head">${head}</div>` : `<button type="button" class="trace__head" data-act="step-focus" data-v="${ref}:${mi}:${si}"${n ? ` title="在画面中查看 v${n} 的这一步"` : ''}>${head}</button>`}${tool}${body}</li>`;
+  }).join('');
+  const calls = m.trace.filter(st => st.status !== 'todo').length;
+  const now = m.trace.find(st => st.status === 'now'), failAt = m.trace.findIndex(st => st.status === 'fail'), stopAt = m.trace.findIndex(st => st.status === 'stopped');
+  const state = now ? 'live' : failAt >= 0 ? 'fail' : stopAt >= 0 ? 'stopped' : 'done', open = !!m.expanded;
+  const head = now ? `<b>思考中</b><span>${now.title} · ${esc(now.sum)}</span><em class="num">${calls}/${m.trace.length}</em>`
+    : failAt >= 0 ? `<b>设计过程</b><span>第 ${failAt + 1} 步未通过 · ${esc(m.trace[failAt].sum)}</span>`
+      : stopAt >= 0 ? `<b>设计过程</b><span>在第 ${stopAt + 1} 步停止</span>` : `<b>设计过程</b><span>${m.trace.length} 步 · ${sec(total)}</span>`;
+  return `<div class="run run--${state}${open ? ' is-open' : ''}"><button type="button" class="run__head" data-act="trace-toggle" data-v="${ref}:${mi}" aria-expanded="${open}">${dots(state)}${head}${n ? `<em class="ver-tag">v${n}</em>` : ''}${icon('down', 14)}</button>
+    <div class="run__wrap"><div class="run__inner"><ol class="trace">${steps}</ol>${finished && !n ? '<p class="trace__note">这一轮没有改动方案，不能在画面中回看。</p>' : ''}<button type="button" class="trace__toggle" data-act="trace-detail">${detail ? `收起处理详情 · ${calls} 次工具调用 · ${sec(total)}` : '处理详情'}</button></div></div></div>`;
+}
+// 思考中的点阵：3×3，运行时斜向波动，结束后静止
+const dots = kind => `<span class="dots dots--${kind}" aria-hidden="true">${'<i></i>'.repeat(9)}</span>`;
+const adoptedText = (work, n) => n && work?.adopted && work.adopted.n === n ? ` · 已采用为方案 ${work.adopted.scheme}` : '';
+// ctx：ref 对话标识、mi 消息序号、live 当前对话、target 从方案追溯到的那一轮
+function msgHTML(l, m, ctx) {
+  if (m.role === 'user') return `<div class="msg msg--me${ctx.target ? ' msg--target' : ''}">${esc(m.text)}</div>`;
+  if (m.role === 'sys') return `<p class="msg msg--sys">${esc(m.text)}</p>`;
+  const work = convById(l.agent, ctx.ref)?.work, n = m.result?.n, v = n && work?.versions[n - 1], busy = l.agent.status === 'running';
+  const acts = ctx.live && v && !busy ? `<div class="msg__acts">${Btn(`查看 v${n}`, {kind: 'secondary', sm: true, act: 'ver', v: n})}${v.base ? Btn(`和${v.baseLabel}对比`, {kind: 'secondary', sm: true, act: 'cmp-from', v: n}) : ''}${work.adopted?.n === n ? '' : Btn(`采用 v${n}`, {kind: 'secondary', sm: true, act: 'confirm', k: 'adopt', v: `${l.id}:${n}`})}</div>` : '';
+  return `<div class="msg msg--ai${m.trace ? ' msg--run' : ''}${ctx.target ? ' msg--target' : ''}">${m.trace ? traceHTML(l, m, ctx.ref, ctx.mi) : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.diff ? `<p class="msg__diff">${esc(m.diff)}</p>` : ''}${m.model ? `<small class="msg__meta">${n ? `v${n} · ` : ''}由「${esc(m.model)}」生成${adoptedText(work, n)}</small>` : ''}${acts}${ctx.live && m.fallback ? Btn('打开预先出好的演示方案', {kind: 'secondary', sm: true, act: 'agent-fallback', v: l.id}) : ''}</div>`;
+}
+// 用户消息与其后的回复是同一轮：追溯定位时两条一起高亮
+const turnOf = (msgs, mi) => { let u = mi; while (u > 0 && msgs[u].role !== 'user') u--; return u; };
+function ChatLog(l, A) {
+  const t = uiOf(l).histTurn, ref = A.convId, u = t?.conv === ref ? turnOf(A.messages, t.mi) : -1;
+  return A.messages.map((m, i) => msgHTML(l, m, {ref, mi: i, live: true, target: u >= 0 && (i === u || i === t.mi)})).join('');
+}
+// ---------- 历史对话（面板内视图）：只读，Agent 不再参考；也可以从方案追溯到产出它的那一轮
+const convById = (A, id) => !A ? null : id === A.convId ? {id, startedAt: A.startedAt, messages: A.messages, work: A.work, current: true} : (A.past || []).find(p => p.id === id);
+const convTitle = c => { const t = c.messages.find(m => m.role === 'user')?.text || '（空对话）'; return t.length > 22 ? t.slice(0, 22) + '…' : t; };
+const convOutcome = c => !c.work ? '没有改动方案' : `工作方案 ${c.work.versions.length > 1 ? `v1–v${c.work.versions.length}` : 'v1'}${c.work.adopted ? ` · v${c.work.adopted.n} 已采用为方案 ${c.work.adopted.scheme}` : ' · 未采用'}`;
+const span = c => `${day(c.startedAt)}${c.endedAt && day(c.endedAt) !== day(c.startedAt) ? `–${day(c.endedAt)}` : ''}`;
+function HistoryPanel(l, A) {
+  const ui = uiOf(l), conv = ui.histView !== 'list' && convById(A, ui.histView), past = [...(A.past || [])].reverse();
+  const head = conv ? `<button type="button" class="back-link" data-act="hist-list">${icon('back', 14)} 历史对话</button><b class="float__title">${esc(convTitle(conv))}</b><p class="muted">${span(conv)} · 只读 · Agent 不再参考</p>`
+    : `<button type="button" class="back-link" data-act="hist-close">${icon('back', 14)} 当前对话</button><b class="float__title">历史对话</b><p class="muted">共 ${past.length} 段 · 只读，不能恢复</p>`;
+  const t = ui.histTurn, u = conv && t?.conv === conv.id ? turnOf(conv.messages, t.mi) : -1;
+  const body = conv ? conv.messages.map((m, i) => msgHTML(l, m, {ref: conv.id, mi: i, live: false, target: u >= 0 && (i === u || i === t.mi)})).join('')
+    : past.length ? `<ul class="hist-list">${past.map(c => `<li><button type="button" class="hist-item" data-act="hist-view" data-v="${c.id}"><span class="hist-item__top"><b>${esc(convTitle(c))}</b><small>${span(c)} · ${c.messages.filter(m => m.role === 'user').length} 轮</small></span>
+        <span class="hist-out${c.work?.adopted ? ' hist-out--adopted' : ''}">${convOutcome(c)}</span></button></li>`).join('')}</ul>`
+      : '<p class="agent-intro">还没有历史对话。开始新对话后，之前的对话会放在这里。</p>';
+  return `<aside class="float float--right" aria-label="Agent 助手 · 历史对话">
+    <header class="float__head row"><div>${head}</div><button class="icon-btn" data-act="agent" aria-label="收起 Agent 助手">${icon('close', 16)}</button></header>
+    <div class="float__body chat" id="agent-log">${body}</div>
+    <div class="agent-foot hist-foot">${Btn('返回当前对话', {kind: 'secondary', grow: true, act: 'hist-close'})}</div></aside>`;
+}
+function newChatModal(l) {
+  const w = l.agent.work;
+  openModal(`<h2>开始新对话？</h2><p>当前对话将不再提供给 Agent，新对话从空白开始。${w && !w.adopted ? `这段对话的工作方案（v1–v${w.versions.length}）没有采用，会随对话一起归档，可在历史里查看。` : ''}已采用的方案不受影响。</p><div class="modal-actions">${Btn('取消', {kind: 'secondary', act: 'close'})}${Btn('开始新对话', {act: 'newchat', v: l.id})}</div>`);
+}
+// 画面加载层：Agent 运行时半透明遮罩 + 进度条 + 当前步骤；不拦截操作，成员仍可拖动或切换楼层
+function BusyLayer(l) {
+  const A = l.agent, m = A?.status === 'running' && A.messages.findLast(x => x.trace);
+  if (!m) return '';
+  const now = m.trace.find(st => st.status === 'now'), done = m.trace.filter(st => st.status === 'done').length;
+  return `<div class="stage-busy" role="status"><div class="stage-busy__bar"><i style="width:${Math.round((done + (now ? .5 : 0)) / m.trace.length * 100)}%"></i></div>
+    <div class="stage-busy__badge">${dots('live')}<b>Agent 正在设计</b>${now ? `<span>${now.title} · ${esc(now.sum)}</span>` : ''}<em class="num">${done + (now ? 1 : 0)}/${m.trace.length}</em></div></div>`;
+}
+// 画面上的过程浮层：Agent 正在处理（或成员回看、对比）的饰面，在本层平面上高亮；校验提示标在对应位置
+function FocusLayer(l, cmp) {
+  const A = l.agent, ui = uiOf(l);
+  const f = A?.focus || cmp && (() => { const c = changesOf(cmp.left, cmp.right);
+    return {floor: ui.floor, facets: c.ids, title: `${label(cmp.left)} → ${label(cmp.right)} 的差别`, sum: c.lines.length ? c.lines.slice(0, 3).join('；') + (c.lines.length > 3 ? ` 等 ${c.lines.length} 处` : '') : '两者没有差别', cmp: true}; })();
+  if (!f) return '';
+  const fl = villa.floors.find(x => x.id === f.floor), s = 100 / 12;
+  const svg = planSVG(f.floor, f.facets).replace('</svg>', f.marker ? `<circle class="pl-mark" cx="${f.marker[0] * s}" cy="${f.marker[1] * s}" r="2.6"/></svg>` : '</svg>');
+  const live = A?.status === 'running' && !f.cmp;
+  return `<div class="agent-focus${live ? ' is-live' : ''}" role="status"><div class="agent-focus__plan">${svg}</div>
+    <div class="agent-focus__text"><small>${live ? `Agent 正在 · ${fl.name}` : f.cmp ? `对比 · ${fl.name}高亮有差别的饰面` : `回看 · ${fl.name}`}</small><b>${esc(f.title)}</b><span>${esc(f.sum)}</span>
+    ${live && ui.follow === false ? '<button type="button" class="text-link" data-act="agent-follow">跟随 Agent</button>' : live ? '<em>画面跟随中 · 切换楼层或视图即停止跟随</em>' : ''}</div>
+    ${live || f.cmp ? '' : `<button type="button" class="icon-btn" data-act="focus-close" aria-label="关闭回看">${icon('close', 14)}</button>`}</div>`;
+}
 function AgentPanel(l, s) {
-  const A = l.agent ||= {status: 'idle', messages: [], candidate: null}, st = A.status, block = agentBlock(A);
-  const base = s && !s.candidate ? `方案 ${s.id} · ${esc(s.title)}` : s?.candidate ? '当前候选' : '空白户型';
-  const msgs = A.messages.map(m => m.role === 'user' ? `<div class="msg msg--me">${esc(m.text)}</div>`
-    : m.role === 'sys' ? `<p class="msg msg--sys">${esc(m.text)}</p>`
-    : `<div class="msg msg--ai">${m.steps ? `<ol class="steps">${m.steps.map((t, i) => `<li class="${i < (m.done ?? m.steps.length) ? 'done' : i === m.done ? 'now' : ''}">${esc(t)}</li>`).join('')}</ol>` : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.model ? `<small class="msg__meta">由「${esc(m.model)}」生成</small>` : ''}${m.view && candidateOf(l) ? Btn('在画面中查看', {kind: 'secondary', sm: true, act: 'scheme', v: 'D'}) : ''}${m.fallback ? Btn('打开预先出好的演示方案', {kind: 'secondary', sm: true, act: 'agent-fallback', v: l.id}) : ''}</div>`).join('');
+  const A = l.agent ||= {status: 'idle', messages: []}, st = A.status, block = agentBlock(A);
+  A.startedAt ||= Date.now(); A.convId ||= 'C' + state.seq++;
+  if (A.past?.some(p => !p.id)) A.past = A.past.map((p, i) => p.id ? p : {...p, id: `P${i + 1}`}); // 早期演示数据里的旧对话没有编号
+  if (uiOf(l).histView) return HistoryPanel(l, A);
+  const prev = A.past?.at(-1);
+  const base = !s ? '空白户型' : s.work ? `工作方案 v${s.n}${s.building ? '（生成中）' : s.n < (A.work?.versions.length || 0) ? '（历史版本）' : ''}` : s.archived ? '历史版本（只读）' : `方案 ${s.id} · ${esc(s.title)}`;
+  const msgs = A.messages.length ? ChatLog(l, A) : '';
   const blocked = block === 'none' ? Note('hint', '未开通', `本企业还没有可用的模型，Agent 暂时不能出方案，不会模拟结果。${state.role === 'admin' ? '可在<a class="text-link" href="#/settings/models">企业设置</a>里启用模型；没有可启用的模型时请联系我方开通。' : '请联系企业管理员。'}`) + `<div>${Btn('打开预先出好的演示方案', {kind: 'secondary', sm: true, act: 'agent-fallback', v: l.id})}</div>`
-    : block === 'quota' ? Note('hint', '本月额度已用完', `新的请求不会发出；已有候选与方案不受影响。${state.role === 'admin' ? '需要增加额度请联系我方。' : '请联系企业管理员。'}`) : '';
-  const off = st === 'running' || block === 'none' || block === 'quota';
+    : block === 'quota' ? Note('hint', '本月额度已用完', `新的请求不会发出；已有方案不受影响。${state.role === 'admin' ? '需要增加额度请联系我方。' : '请联系企业管理员。'}`) : '';
+  const off = st === 'running' || block === 'none' || block === 'quota' || !!s?.archived;
   return `<aside class="float float--right" aria-label="Agent 助手">
-    <header class="float__head row"><div><b class="float__title">${ic('spark', 16)} Agent 助手</b><p class="muted">以「${base}」为起点 · 结果先作为候选</p></div><button class="icon-btn" data-act="agent" aria-label="收起 Agent 助手">${icon('close', 16)}</button></header>
-    <div class="float__body chat" id="agent-log">${msgs || (block === 'none' ? '' : '<p class="agent-intro">说出客户的要求，Agent 在企业石材库与软装目录内出整体方案（硬装 + 软装）。候选会出现在画面和方案列表里，客户看不到，由你决定是否采用。</p>')}
-      ${blocked}${!off && !candidateOf(l) && !A.messages.length ? `<div class="agent-prompts">${prompts.map(t => `<button class="chip" data-act="agent-say" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}</div>
-    <div class="agent-foot">${ModelBar(A, block)}<form class="composer" data-form="agent"><textarea name="text" rows="2" maxlength="300" placeholder="${candidateOf(l) ? '继续调整候选，例如：主卧换成轻奢' : '描述客户的要求，例如：二层主卧换成轻奢风'}"${off ? ' disabled' : ''}></textarea><button class="btn btn--primary btn--icon" type="submit" aria-label="发送"${off ? ' disabled' : ''}>${icon('send', 16)}</button></form></div></aside>`;
+    <header class="float__head row"><div><b class="float__title">${ic('spark', 16)} Agent 助手</b><p class="muted">基于「${base}」继续 · 每改一次自动成为新的一版</p></div><span class="float__acts"><button class="icon-btn" data-act="hist-open" aria-label="历史对话" title="历史对话">${icon('clock', 16)}</button>${readonly() ? '' : `<button class="icon-btn" data-act="newchat-ask" aria-label="开始新对话" title="开始新对话"${!A.messages.length || st === 'running' ? ' disabled' : ''}>${icon('plus', 16)}</button>`}<button class="icon-btn" data-act="agent" aria-label="收起 Agent 助手">${icon('close', 16)}</button></span></header>
+    <div class="float__body chat" id="agent-log">${msgs}${!A.messages.length && prev ? `<p class="hist-prev">上一段对话：${esc(convTitle(prev))} · <button type="button" class="text-link" data-act="hist-view" data-v="${prev.id}">查看</button></p>` : ''}${A.messages.length || block === 'none' ? '' : '<p class="agent-intro">说出客户的要求，Agent 在企业石材库与软装目录内出整体方案（硬装 + 软装）。每改一次自动记成新的一版，可以随时切换、对比；满意的版本采用后成为待审方案，客户才可能看到。</p>'}
+      ${blocked}${!off && !A.work && !A.messages.length ? `<div class="agent-prompts">${prompts.map(t => `<button class="chip" data-act="agent-say" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}</div>
+    <div class="agent-foot">${ModelBar(A, block)}<form class="composer" data-form="agent"><textarea name="text" rows="2" maxlength="300" placeholder="${s?.archived ? '正在查看历史版本，回到当前画面后再继续' : s?.work ? `基于 v${s.n} 继续调整，例如：背景墙再浅一点` : '描述客户的要求，例如：二层主卧换成轻奢风'}"${off ? ' disabled' : ''}></textarea>${st === 'running' ? `<button class="btn btn--secondary agent-stop" type="button" data-act="agent-stop">停止</button>` : `<button class="btn btn--primary btn--icon" type="submit" aria-label="发送"${off ? ' disabled' : ''}>${icon('send', 16)}</button>`}</form></div></aside>`;
 }
 function agentRun(l, text) {
-  const A = l.agent ||= {status: 'idle', messages: [], candidate: null};
+  const A = l.agent ||= {status: 'idle', messages: []};
   const block = agentBlock(A);
   if (block === 'none' || block === 'quota') return;
   A.messages.push({role: 'user', text});
-  if (block === 'model') { A.messages.push({role: 'ai', text: `「${pickedModel(A).name}」已不可用（平台已停用），这一步没有执行，已有候选不受影响。请在下方改选模型后重试，不会自动换用其他模型。`}); return; }
+  if (block === 'model') { A.messages.push({role: 'ai', text: `「${pickedModel(A).name}」已不可用（平台已停用），这一步没有执行，方案没有改变。请在下方改选模型后重试，不会自动换用其他模型。`}); return; }
   if (A.forceNoModel) { A.status = 'nomodel'; A.messages.push({role: 'ai', text: `「${pickedModel(A).name}」的服务暂时没有响应，这次请求没有执行，不会模拟结果。可以稍后重试或改选其他模型。`, fallback: true}); return; }
-  const plan = agentPlan(text);
-  if (plan.rejected) { A.messages.push({role: 'ai', text: plan.rejected}); return; }
-  const m = {role: 'ai', steps: plan.steps, done: 0, model: pickedModel(A).name}; A.messages.push(m); A.status = 'running'; state.ai.used += 2860;
-  const tick = () => { m.done++; if (m.done < plan.steps.length) { save(); render(); setTimeout(tick, 700); return; }
-    const base = makeSchemes(l.facets.length ? l.facets : ['f1-living', 'f1-dining', 'f1-wall', 's12'], plan.stones)[plan.theme];
-    A.candidate = {...base, id: 'D', title: plan.title, soft: plan.soft};
-    Object.assign(m, {text: `候选「${plan.title}」已放到画面里：硬装与软装都通过校验，客户看不到。可以继续调整，或在左侧采用为待审方案。`, view: true}); A.status = 'ready';
-    Object.assign(uiOf(l), {scheme: 'D', view: 'image', tab: 'scheme'}); if (!narrow()) uiOf(l).left = true;
-    save(); render(); };
-  setTimeout(tick, 700);
+  A.convId ||= 'C' + state.seq++;
+  const ui = uiOf(l), shown = schemesOf(l).find(x => x.id === ui.scheme && !x.building && !x.archived);
+  const base = shown || (A.work ? versionOf(l, A.convId, A.work.versions.length) : l.schemes?.[0] || null), plan = designPlan(text);
+  const m = {role: 'ai', model: pickedModel(A).name, trace: plan.steps.map(st => stepFor(st, 'todo'))};
+  A.messages.push(m); Object.assign(A, {status: 'running', stop: false, draft: null}); Object.assign(ui, {follow: true, histTurn: null, cmp: null, peek: null}); state.ai.used += 2860;
+  let draft = {title: plan.title, soft: base?.soft || 'modern', finishes: {...(base?.finishes || {})}}, i = 0;
+  const follow = st => { A.focus = {floor: st.floor, facets: st.facets, marker: st.marker, title: st.title, sum: st.sum};
+    if (ui.follow !== false) Object.assign(ui, {floor: st.floor, view: 'image', ...(A.draft ? {scheme: 'W'} : {})}); };
+  const halt = () => { m.trace = m.trace.map((st, k) => k === i ? stepFor(st, 'stopped') : st);
+    A.messages.push({role: 'sys', text: `已停止：方案没有改变${A.work ? `，仍是 v${A.work.versions.length}` : ''}`}); Object.assign(A, {status: 'idle', focus: null, stop: false, draft: null});
+    if (ui.scheme === 'W' && !A.work) ui.scheme = base?.id && !base.work ? base.id : l.schemes?.[0]?.id || 'A'; save(); render(); };
+  const finish = () => {
+    Object.assign(m, {text: plan.reply});
+    if (plan.title) {
+      const work = A.work ||= {title: plan.title, versions: [], adopted: null}, r = recordVersion(work, draft, base, A.messages.indexOf(m));
+      if (r.same) Object.assign(m, {same: r.same, text: `结果和 v${r.same} 相同，没有生成新版本。`});
+      else { Object.assign(m, {result: {n: r.n}, diff: diffLine(base, draft)}); Object.assign(ui, {scheme: 'W', ver: null, view: 'image', tab: 'scheme'}); if (!narrow()) ui.left = true; }
+    }
+    if (!A.work && ui.scheme === 'W') ui.scheme = l.schemes?.[0]?.id || 'A';
+    Object.assign(A, {status: 'idle', focus: null, draft: null}); save(); render(); };
+  const tick = () => {
+    if (A.stop) return halt();
+    const st = m.trace[i]; m.trace[i] = stepFor(st, 'now'); follow(st); save(); render();
+    setTimeout(() => {
+      if (A.stop) return halt();
+      if (st.apply || st.soft) { draft = applyStep(draft, st); A.draft = draft; if (ui.follow !== false) Object.assign(ui, {scheme: 'W', ver: null}); }
+      m.trace[i] = stepFor(st, st.fail ? 'fail' : 'done'); i++;
+      if (st.fail || i >= m.trace.length) finish(); else tick();
+    }, st.ms);
+  };
+  setTimeout(tick, 300);
 }
 
 // 审核发布（DXF 待审核）
@@ -396,7 +614,7 @@ const confirms = {
   unbind: ['解绑这位客户？', '解绑后客户不能再打开这个项目，绑定与解绑都会留下记录。可以重新分享给其他人。', '解绑'],
   approve: ['批准绑定？', '项目会绑定到申请人的账号，申请人可以调整和确认。其他待审申请同时作废。', '批准绑定'],
   reject: ['拒绝这个申请？', '申请人仍可预览，但不能调整或确认。', '拒绝'],
-  adopt: ['采用为待审方案？', '候选会加入这条线索的方案，状态为待审；核对效果图后再发布给客户。', '采用'],
+  adopt: ['采用这一版？', '这一版会成为线索的待审方案；这段对话之前采用过的话，就更新那个方案（修订加一）。客户在发布前看不到，核对效果图后再发布。', '采用'],
 };
 function confirmModal(kind, v) { const [t, p, ok] = confirms[kind]; openModal(`<h2>${t}</h2><p>${p}</p><div class="modal-actions">${Btn('取消', {kind: 'secondary', act: 'close'})}${Btn(ok, {kind: ['revoke', 'unbind', 'reject'].includes(kind) ? 'danger' : 'primary', act: 'do', k: kind, v})}</div>`); }
 let toastTimer;
@@ -404,7 +622,34 @@ function toast(text) { const t = document.querySelector('#toast'); t.textContent
 
 // ---------- 原型审阅导航（不属于产品界面） ----------
 const reset = () => { const theme = state.theme; state = fresh(); state.theme = theme; };
-const agentDemo = l => ({status: 'ready', messages: [{role: 'user', text: prompts[0]}, {role: 'ai', steps: agentPlan(prompts[0]).steps, done: 5, text: '候选「雅致新中式」已放到画面里：硬装与软装都通过校验，客户看不到。', view: true}], candidate: {...makeSchemes(l.facets, ['feiwang', 'yashi'])[1], id: 'D', title: '雅致新中式', soft: 'chinese'}});
+// 演示对话：按顺序跑几轮，每轮改了方案就自动成为新的一版
+const agentDemo = l => ({status: 'idle', convId: 'C9', startedAt: Date.now() - 40 * 60e3, ...demoConv(l, [prompts[0]], 40)});
+// 三轮：v1 新中式 → v2 轻奢 → 再要一次轻奢（结果相同，不生成新版本）
+const versionsDemo = l => ({status: 'idle', convId: 'C9', startedAt: Date.now() - 60 * 60e3, ...demoConv(l, [prompts[0], prompts[1], prompts[1]], 60)});
+function adoptDemo(l, n) { const w = l.agent.work, v = w.versions[n - 1]; w.adopted = {n, scheme: 'D'};
+  l.schemes = [...l.schemes, {id: 'D', title: v.title, finishes: v.finishes, soft: v.soft, pending: true, origin: {conv: l.agent.convId, n, mi: v.mi, at: v.at}}]; l.revisions = {...l.revisions, D: 1};
+  l.agent.messages.push({role: 'sys', text: `已采用 v${n} 为待审方案 D`}); return l; }
+// 历史对话演示：两段已结束的对话（一段工作方案没有采用，一段 v1 采用为方案 D），当前是一段新对话
+function histDemo(l) {
+  const ago = d => Date.now() - d * 864e5, c1x = demoConv(l, [prompts[1]]), c2x = demoConv(l, [prompts[2], prompts[0]]), v = c2x.work.versions[0];
+  c2x.work.adopted = {n: 1, scheme: 'D'};
+  const c1 = {id: 'C1', startedAt: ago(6), endedAt: ago(5), work: c1x.work, messages: [...c1x.messages, {role: 'user', text: '客户觉得太亮了，先不考虑轻奢'}, {role: 'ai', text: '好的，这一版先放着。换个方向时告诉我客户更在意哪些地方。'}]};
+  const c2 = {id: 'C2', startedAt: ago(3), endedAt: ago(2), work: c2x.work, messages: [...c2x.messages, {role: 'sys', text: '已采用 v1 为待审方案 D'}]};
+  l.schemes = [...l.schemes, {id: 'D', title: v.title, finishes: v.finishes, soft: v.soft, pending: true, origin: {conv: 'C2', n: 1, mi: v.mi, at: ago(3)}}]; l.revisions = {...l.revisions, D: 1};
+  l.agent = {status: 'idle', convId: 'C3', startedAt: Date.now() - 10 * 60e3, past: [c1, c2], messages: [], work: null};
+  return l;
+}
+// 设计过程演示：在第 k 步「进行中」时冻结（不计时），供审阅静态状态
+function frozenRun(l, text, k, follow = true, expanded = false) {
+  const base = l.schemes[0], {msg, plan} = completedRun(text, base);
+  let draft = {title: plan.title, soft: base.soft, finishes: {...base.finishes}};
+  msg.trace.slice(0, k).forEach(st => { draft = applyStep(draft, st); });
+  const st = msg.trace[k], building = msg.trace.slice(0, k).some(x => x.apply);
+  l.agent = {status: 'running', frozen: true, convId: 'C9', startedAt: Date.now() - 5 * 60e3, work: null, draft: building ? draft : null,
+    focus: {floor: st.floor, facets: st.facets, marker: st.marker, title: st.title, sum: st.sum},
+    messages: [{role: 'user', text}, {role: 'ai', model: msg.model, expanded, trace: msg.trace.map((x, j) => stepFor(x, j < k ? 'done' : j === k ? 'now' : 'todo'))}]};
+  state.ui[l.id] = {scheme: building ? 'W' : base.id, floor: st.floor, view: 'image', agent: true, follow};
+}
 const R = {
   'login': ['入口', '登录', () => { reset(); state.session = false; go('/login'); }],
   'login-wrong': ['入口', '登录 · 密码错误', () => { reset(); state.session = false; state.login.error = 'wrong'; go('/login'); }],
@@ -421,12 +666,44 @@ const R = {
   'detail-review': ['方案工作台', 'DXF 待审核', () => { reset(); go('/lead/L3'); }],
   'detail-assist': ['方案工作台', '需辅助转换', () => { reset(); go('/lead/L4'); }],
   'agent': ['Agent 助手', '打开助手 · 快捷提示', () => { reset(); state.ui.L1 = {agent: true}; go('/lead/L1'); }],
-  'agent-ready': ['Agent 助手', '候选方案在画面中', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'D', agent: true}; go('/lead/L1'); }],
-  'agent-3d': ['Agent 助手', '候选 · 3D 查看', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'D', view: '3d', agent: true}; go('/lead/L1'); }],
-  'agent-rejected': ['Agent 助手', '超出企业目录被拒', () => { reset(); leadById('L1').agent = {status: 'idle', messages: [{role: 'user', text: prompts[2]}, {role: 'ai', text: agentPlan(prompts[2]).rejected}], candidate: null}; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
+  'agent-ready': ['Agent 助手', '候选方案在画面中', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
+  'agent-3d': ['Agent 助手', '候选 · 3D 查看', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', view: '3d', agent: true}; go('/lead/L1'); }],
+  'agent-rejected': ['Agent 助手', '超出企业目录被拒', () => { reset(); const l = leadById('L1'); l.agent = {status: 'idle', messages: [{role: 'user', text: prompts[2]}, completedRun(prompts[2], l.schemes[0]).msg]}; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
+  'run-live': ['设计过程', '发出要求 · 实时运行（约 9 秒）', () => { reset(); state.ui.L1 = {agent: true}; go('/lead/L1'); setTimeout(() => { agentRun(leadById('L1'), prompts[0]); save(); render(); }, 300); }],
+  'run-understand': ['设计过程', '进行中 · 默认收起（点阵思考中）', () => { reset(); frozenRun(leadById('L1'), prompts[0], 0); go('/lead/L1'); }],
+  'run-select': ['设计过程', '进行中 · 展开 · 选石材（取舍理由）', () => { reset(); frozenRun(leadById('L1'), prompts[0], 1, true, true); go('/lead/L1'); }],
+  'run-tile': ['设计过程', '进行中 · 铺贴（画面逐面换材质）', () => { reset(); frozenRun(leadById('L1'), prompts[0], 4); go('/lead/L1'); }],
+  'run-check': ['设计过程', '进行中 · 展开 · 校验（提示标在平面上）', () => { reset(); frozenRun(leadById('L1'), prompts[0], 5, true, true); go('/lead/L1'); }],
+  'run-follow-off': ['设计过程', '成员切换视图后停止跟随', () => { reset(); frozenRun(leadById('L1'), prompts[0], 6, false); state.ui.L1.view = '3d'; go('/lead/L1'); }],
+  'run-done': ['设计过程', '完成 · 默认收起', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
+  'run-done-open': ['设计过程', '完成 · 展开全部步骤', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].expanded = true; state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
+  'run-review': ['设计过程', '完成后回看某一步（校验）', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].expanded = true; const st = l.agent.messages[1].trace[5];
+    l.agent.focus = {floor: st.floor, facets: st.facets, marker: st.marker, title: st.title, sum: st.sum}; state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
+  'run-detail': ['设计过程', '处理详情 · 工具与耗时', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].expanded = true; state.ui.L1 = {scheme: 'W', agent: true, detail: true}; go('/lead/L1'); }],
+  'run-stopped': ['设计过程', '中途停止', () => { reset(); const l = leadById('L1'); const {msg} = completedRun(prompts[0], l.schemes[0]);
+    l.agent = {status: 'idle', messages: [{role: 'user', text: prompts[0]}, {...msg, text: undefined, diff: undefined, view: false, trace: msg.trace.map((x, j) => stepFor(x, j < 3 ? 'done' : j === 3 ? 'stopped' : 'todo'))}, {role: 'sys', text: '已停止：这一轮的候选没有保存，空间和已有方案没有改变'}]}; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
+  'agent-newchat': ['历史对话', '开始新对话 · 确认', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); setTimeout(() => newChatModal(l), 250); }],
+  'hist-new': ['历史对话', '新对话 · 衔接上一段', () => { reset(); histDemo(leadById('L1')); state.ui.L1 = {scheme: 'A', agent: true}; go('/lead/L1'); }],
+  'hist-list': ['历史对话', '历史列表（每段的产出与结果）', () => { reset(); histDemo(leadById('L1')); state.ui.L1 = {scheme: 'A', agent: true, histView: 'list'}; go('/lead/L1'); }],
+  'hist-conv': ['历史对话', '只读查看某段对话', () => { reset(); histDemo(leadById('L1')); state.ui.L1 = {scheme: 'A', agent: true, histView: 'C1'}; go('/lead/L1'); }],
+  'hist-scheme': ['历史对话', '方案上的「来自 Agent 对话」', () => { reset(); histDemo(leadById('L1')); state.ui.L1 = {scheme: 'D'}; go('/lead/L1'); }],
+  'hist-traced': ['历史对话', '从方案 D 追溯到产出它的那一轮', () => { reset(); const l = histDemo(leadById('L1')); l.agent.past[1].messages[3].expanded = true;
+    state.ui.L1 = {scheme: 'D', agent: true, histView: 'C2', histTurn: {conv: 'C2', mi: 3}}; go('/lead/L1'); }],
+  'hist-traced-current': ['历史对话', '从方案 D 追溯（当前对话内定位）', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); adoptDemo(l, 2); const mi = l.agent.work.versions[1].mi;
+    l.agent.messages[mi].expanded = true; state.ui.L1 = {scheme: 'D', agent: true, histTurn: {conv: 'C9', mi}}; go('/lead/L1'); }],
+  'hist-peek': ['历史对话', '回看历史对话里的版本（只读）', () => { reset(); const l = histDemo(leadById('L1')); const m = l.agent.past[0].messages[1], st = m.trace[2]; m.expanded = true;
+    l.agent.focus = {floor: st.floor, facets: st.facets, title: st.title, sum: st.sum}; state.ui.L1 = {agent: true, histView: 'C1', scheme: 'H', peek: {conv: 'C1', n: 1}}; go('/lead/L1'); }],
+  'ver-list': ['版本与对比', '工作方案 · 三轮两版（第三轮无变化）', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
+  'ver-old': ['版本与对比', '切到历史版本 v1', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); state.ui.L1 = {scheme: 'W', ver: 1, agent: true}; go('/lead/L1'); }],
+  'cmp-image': ['版本与对比', '对比 · 效果图拖动分割线（v1 ↔ v2）', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); state.ui.L1 = {scheme: 'W', agent: true, cmp: {left: 'ver:1'}}; go('/lead/L1'); }],
+  'cmp-3d': ['版本与对比', '对比 · 3D 分屏同步视角', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); state.ui.L1 = {scheme: 'W', view: '3d', agent: false, cmp: {left: 'ver:1'}}; go('/lead/L1'); }],
+  'cmp-scheme': ['版本与对比', '对比 · 和已有方案 A', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); state.ui.L1 = {scheme: 'W', agent: true, cmp: {left: 'scheme:A'}}; go('/lead/L1'); }],
+  'adopt-confirm': ['版本与对比', '采用 v2 · 确认', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); setTimeout(() => confirmModal('adopt', 'L1:2'), 250); }],
+  'adopted': ['版本与对比', '已采用 v2 为待审方案 D', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); adoptDemo(l, 2); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
+  'adopt-update': ['版本与对比', 'v1 已采用后又改出 v2（可再采用更新方案 D）', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); adoptDemo(l, 1); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
   'agent-nomodel': ['Agent 助手', '模型服务无响应', () => { reset(); leadById('L1').agent = {status: 'nomodel', forceNoModel: true, messages: [{role: 'user', text: prompts[0]}, {role: 'ai', text: '「深度设计」的服务暂时没有响应，这次请求没有执行，不会模拟结果。可以稍后重试或改选其他模型。', fallback: true}], candidate: null}; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
   'agent-model-menu': ['选择模型', '展开模型列表', () => { reset(); state.ui.L1 = {agent: true}; go('/lead/L1'); setTimeout(() => { state.modelMenu = true; save(); render(); }, 80); }],
-  'agent-switch': ['选择模型', '候选之后切换模型', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].model = '深度设计'; l.agent.model = 'm2'; l.agent.messages.push({role: 'sys', text: '已切换到「快速修改」，从下一步起使用'}); state.ui.L1 = {scheme: 'D', agent: true}; go('/lead/L1'); }],
+  'agent-switch': ['选择模型', '候选之后切换模型', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].model = '深度设计'; l.agent.model = 'm2'; l.agent.messages.push({role: 'sys', text: '已切换到「快速修改」，从下一步起使用'}); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
   'agent-model-off': ['选择模型', '所选模型被平台停用', () => { reset(); const l = leadById('L1'); state.ai.models[1].platform = 'disabled'; l.agent = {status: 'idle', model: 'm2', candidate: null, messages: [{role: 'user', text: prompts[1]}, {role: 'ai', text: '「快速修改」已不可用（平台已停用），这一步没有执行，已有候选不受影响。请在下方改选模型后重试，不会自动换用其他模型。'}]}; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
   'agent-quota': ['选择模型', '本月额度已用完', () => { reset(); state.ai.used = state.ai.quota; state.ai.reserved = 0; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
   'agent-none': ['选择模型', '企业未开通模型', () => { reset(); state.ai.models = []; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
@@ -438,9 +715,9 @@ const R = {
   'settings-unlimited': ['企业设置', '设置 · 额度不限', () => { reset(); state.ai.quota = null; go('/settings/models'); }],
   'settings-access': ['企业设置', '设置 · 访问记录（企业管理员）', () => { reset(); go('/settings/access'); }],
   'support': ['平台支持', '超级管理员进入（只读）', () => { reset(); enterSupport(); go('/'); }],
-  'support-lead': ['平台支持', '只读查看方案与 Agent', () => { reset(); enterSupport(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'D', agent: true}; go('/lead/L1'); }],
+  'support-lead': ['平台支持', '只读查看方案与 Agent', () => { reset(); enterSupport(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
   'support-settings': ['平台支持', '只读查看企业设置', () => { reset(); enterSupport(); go('/settings/models'); }],
-  'agent-pending': ['Agent 助手', '已采用 · 待审方案 D', () => { reset(); const l = leadById('L1'); l.schemes = [...l.schemes, {...agentDemo(l).candidate, pending: true}]; l.revisions.D = 1; state.ui.L1 = {scheme: 'D'}; go('/lead/L1'); }],
+  'agent-pending': ['Agent 助手', '已采用 · 待审方案 D', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); adoptDemo(l, 1); state.ui.L1 = {scheme: 'D'}; go('/lead/L1'); }],
   'agent-new': ['Agent 助手', '预置方案交给 Agent（空白户型）', () => { reset(); actions.create({dataset: {k: 'agent'}}); }],
   'review': ['审核与转换', '审核 · 转换结果', () => { reset(); go('/lead/L3/review'); }],
   'review-ready': ['审核与转换', '审核 · 待审方案', () => { reset(); const l = leadById('L3'); l.stage = 'ready'; l.schemes = makeSchemes(l.facets, l.stones); go('/lead/L3/review'); }],
@@ -464,7 +741,7 @@ window.__review = {ids: Object.keys(R), go: id => { closeModal(); R[id][2](); sa
 
 // 平台支持只读：写操作在服务端一律拒绝，原型在这里拦截并说明
 function enterSupport() { state.role = 'support'; state.visits.unshift({at: Date.now(), who: supportAgent.name, pages: [], live: true}); }
-const WRITES = new Set(['follow', 'agent-say', 'model-set', 'ai-toggle', 'ai-default', 'agent-discard', 'agent-fallback', 'share', 'share-create', 'confirm', 'do', 'generate', 'regen', 'assist', 'assist-generate', 'create']);
+const WRITES = new Set(['follow', 'agent-say', 'newchat-ask', 'newchat', 'agent-stop', 'model-set', 'ai-toggle', 'ai-default', 'agent-fallback', 'share', 'share-create', 'confirm', 'do', 'generate', 'regen', 'assist', 'assist-generate', 'create']);
 const denyReadonly = () => toast('平台支持只读，不能修改');
 
 // ---------- 交互 ----------
@@ -479,7 +756,7 @@ const actions = {
   nav: el => { go(el.dataset.v.replace(/^#/, '')); return false; },
   toast: el => { toast(el.dataset.v); return false; },
   follow: el => { const l = current(); if (l.follow !== el.dataset.v) { l.follow = el.dataset.v; l.notes.push({by: member.name, at: Date.now(), text: `跟进状态改为「${followName[l.follow]}」`}); toast(`已标记为${followName[l.follow]}`); } },
-  scheme: el => { uiOf(current()).scheme = el.dataset.v; }, floor: el => { uiOf(current()).floor = el.dataset.v; }, view: el => { uiOf(current()).view = el.dataset.v; }, tab: el => { uiOf(current()).tab = el.dataset.v; },
+  scheme: el => { const u = uiOf(current()); u.scheme = el.dataset.v; if (el.dataset.v !== 'H') u.peek = null; if (el.dataset.v !== 'W') u.ver = null; }, floor: el => { const l = current(); if (l.agent?.status === 'running') uiOf(l).follow = false; uiOf(l).floor = el.dataset.v; }, view: el => { const l = current(); if (l.agent?.status === 'running') uiOf(l).follow = false; uiOf(l).view = el.dataset.v; }, tab: el => { uiOf(current()).tab = el.dataset.v; },
   left: () => { const u = uiOf(current()); u.left = !u.left; if (u.left && narrow()) u.agent = false; },
   agent: () => { const u = uiOf(current()); u.agent = !u.agent; if (u.agent && narrow()) u.left = false; },
   'agent-say': el => { agentRun(current(), el.dataset.v); },
@@ -491,8 +768,46 @@ const actions = {
     m.enabled = !m.enabled; toast(m.enabled ? `已启用「${m.name}」` : `已停用「${m.name}」`); },
   'ai-default': el => { const m = state.ai.models.find(x => x.id === el.dataset.v); state.ai.defaultModel = m.id; toast(`「${m.name}」设为默认`); },
   'ai-usage': el => { const {q} = parse(); go('/settings/usage?' + new URLSearchParams({...q, [el.dataset.k]: el.dataset.v}).toString()); return false; },
-  'agent-discard': () => { const l = current(); l.agent.candidate = null; l.agent.status = 'idle'; l.agent.messages.push({role: 'ai', text: '已放弃这个候选。'}); uiOf(l).scheme = l.schemes?.[0]?.id || 'A'; toast('已放弃候选'); },
-  'agent-fallback': el => { const l = leadById(el.dataset.v), demo = agentDemo(l); l.agent = {status: 'ready', forceNoModel: true, candidate: {...demo.candidate, title: '雅致新中式（预先生成）'}, messages: [...l.agent.messages.map(m => ({...m, fallback: false})), {role: 'ai', text: '已打开预先出好的演示方案（演示数据，非本次生成），放在画面里。', view: true}]}; Object.assign(uiOf(l), {scheme: 'D', view: 'image'}); },
+  'newchat-ask': () => { newChatModal(current()); return false; },
+  newchat: el => { const l = leadById(el.dataset.v), A = l.agent; closeModal();
+    l.agent = {...A, past: [...(A.past || []), {id: A.convId, startedAt: A.startedAt || Date.now(), endedAt: Date.now(), messages: A.messages, work: A.work || null}], messages: [], work: null, draft: null, focus: null, convId: 'C' + state.seq++, startedAt: Date.now(), status: 'idle'};
+    const u = uiOf(l); Object.assign(u, {histView: null, histTurn: null, ver: null, cmp: null, peek: null}); if (u.scheme === 'W') u.scheme = l.schemes?.at(-1)?.id || 'A'; toast('已开始新对话'); },
+  'hist-open': () => { Object.assign(uiOf(current()), {histView: 'list', histTurn: null}); },
+  'hist-list': () => { Object.assign(uiOf(current()), {histView: 'list', histTurn: null}); },
+  'hist-close': () => { Object.assign(uiOf(current()), {histView: null, histTurn: null}); },
+  'hist-view': el => { Object.assign(uiOf(current()), {histView: el.dataset.v, histTurn: null}); },
+  // 从方案追溯：打开产出它的那段对话，定位到那一轮并展开设计过程
+  'hist-from': el => { const l = current(), x = schemesOf(l).find(y => y.id === el.dataset.v), o = x?.origin, conv = o && convById(l.agent, o.conv); if (!conv) return;
+    const m = conv.messages[o.mi]; if (m) m.expanded = true;
+    Object.assign(uiOf(l), {agent: true, histView: conv.current ? null : conv.id, histTurn: {conv: conv.id, mi: o.mi}}); if (narrow()) uiOf(l).left = false; },
+  'agent-stop': () => { const l = current(), A = l.agent;
+    if (!A.frozen) { A.stop = true; return; }
+    const ui = uiOf(l), m = A.messages.at(-1); m.trace = m.trace.map(st => st.status === 'now' ? stepFor(st, 'stopped') : st);
+    l.agent = {...A, frozen: false, status: 'idle', focus: null, draft: null, messages: [...A.messages, {role: 'sys', text: `已停止：方案没有改变${A.work ? `，仍是 v${A.work.versions.length}` : ''}`}]}; if (!A.work) ui.scheme = l.schemes?.[0]?.id || 'A'; },
+  // 回看某一步：当前对话 → 画面切到那一版；历史对话 → 临时以只读方式显示那段对话里的版本
+  'step-focus': el => { const l = current(), A = l.agent, [ref, mi, si] = el.dataset.v.split(':'), conv = convById(A, ref), m = conv.messages[+mi], st = m.trace[+si], n = m.result?.n;
+    m.open = m.open === +si ? null : +si;
+    if (A.status === 'running' || !n) return;
+    A.focus = {floor: st.floor, facets: st.facets, marker: st.marker, title: `v${n} · ${st.title}`, sum: st.sum};
+    Object.assign(uiOf(l), {floor: st.floor, view: 'image', cmp: null}, conv.current ? {scheme: 'W', ver: n === A.work.versions.length ? null : n, peek: null} : {scheme: 'H', peek: {conv: conv.id, n}}); },
+  'focus-close': () => { const l = current(), u = uiOf(l); l.agent.focus = null; if (u.peek) Object.assign(u, {peek: null, scheme: l.agent.work ? 'W' : l.schemes?.[0]?.id || 'A'}); },
+  'peek-close': () => { const l = current(), u = uiOf(l); l.agent.focus = null; Object.assign(u, {peek: null, scheme: l.agent.work ? 'W' : l.schemes?.[0]?.id || 'A'}); },
+  // 版本与对比：工具条切版本；对比的左边可选其他版本或线索方案，右边是画面当前显示的方案
+  ver: el => { const l = current(), w = l.agent.work, n = +el.dataset.v; Object.assign(uiOf(l), {scheme: 'W', ver: n === w.versions.length ? null : n, peek: null}); l.agent.focus = null; },
+  cmp: () => { const l = current(), u = uiOf(l); if (u.cmp) { u.cmp = null; return; } u.cmp = {left: defaultLeft(l, schemesOf(l).find(x => x.id === u.scheme))}; l.agent && (l.agent.focus = null); },
+  'cmp-left': el => { uiOf(current()).cmp = {left: el.dataset.v}; },
+  'cmp-exit': () => { uiOf(current()).cmp = null; },
+  'cmp-from': el => { const l = current(), w = l.agent.work, n = +el.dataset.v, v = w.versions[n - 1]; l.agent.focus = null;
+    Object.assign(uiOf(l), {scheme: 'W', ver: n === w.versions.length ? null : n, peek: null, cmp: {left: v.base}, view: uiOf(l).view === '3d' ? '3d' : 'image'}); },
+  'agent-follow': () => { const l = current(), u = uiOf(l), f = l.agent?.focus; u.follow = true; if (f) Object.assign(u, {floor: f.floor, view: 'image', ...(l.agent?.draft ? {scheme: 'W'} : {})}); },
+  // 展开 / 收起设计过程：直接切换类名，让过渡在原有节点上进行（不整页重绘）
+  'trace-toggle': el => { const [ref, mi] = el.dataset.v.split(':'), m = convById(current().agent, ref).messages[+mi]; m.expanded = !m.expanded;
+    el.closest?.('.run')?.classList.toggle('is-open', m.expanded); el.setAttribute?.('aria-expanded', String(m.expanded)); return false; },
+  'trace-detail': () => { const u = uiOf(current()); u.detail = !u.detail; },
+  'agent-fallback': el => { const l = leadById(el.dataset.v), A = l.agent, base = l.schemes?.[0] || null, {scheme} = completedRun(prompts[0], base), title = '雅致新中式（预先生成）';
+    const work = A.work || {title, versions: [], adopted: null}, r = recordVersion(work, {...scheme, title}, base, A.messages.length);
+    l.agent = {...A, status: 'idle', forceNoModel: true, work, messages: [...A.messages.map(m => ({...m, fallback: false})), {role: 'ai', text: `已打开预先出好的演示方案（演示数据，非本次生成），作为 v${r.n || r.same} 放在画面里。`, ...(r.n ? {result: {n: r.n}} : {})}]};
+    Object.assign(uiOf(l), {scheme: 'W', ver: null, view: 'image'}); },
   share: el => { shareModal(el.dataset.v); return false; },
   'share-mode': el => { const [id, mode, days] = el.dataset.v.split(':'); shareModal(id, mode, +days); return false; },
   'share-create': el => {
@@ -516,8 +831,13 @@ const actions = {
     if (kind === 'unbind') { log(l, `解绑客户 ${maskPhone(l.customer.phone)}`); l.customer = null; toast('已解绑'); }
     if (kind === 'approve') { const a = l.applications.find(x => x.id === sub); a.status = 'approved'; l.customer = {phone: a.phone, name: a.note.split('：')[0]}; log(l, `批准绑定申请，绑定 ${maskPhone(a.phone)}`); l.events.push({kind: 'bind', at: Date.now(), text: `企业批准绑定：${maskPhone(a.phone)}`}); toast('已批准，项目绑定到申请人'); }
     if (kind === 'reject') { l.applications.find(x => x.id === sub).status = 'rejected'; log(l, '拒绝绑定申请'); toast('已拒绝'); }
-    if (kind === 'adopt') { const c = {...l.agent.candidate, pending: true}; l.schemes = [...(l.schemes || []).filter(x => x.id !== 'D'), c]; l.revisions = {...l.revisions, D: 1};
-      l.agent = {...l.agent, status: 'idle', candidate: null, messages: [...l.agent.messages, {role: 'ai', text: '已采用为待审方案 D。核对效果图后再发布给客户。'}]}; l.events.push({kind: 'agent', at: Date.now(), text: `采用 Agent 候选「${c.title}」为待审方案 D`}); uiOf(l).scheme = 'D'; toast('已采用为待审方案 D，核对后发布'); }
+    // 采用工作方案的某一版：第一次采用成为新的待审方案；之后再采用新版本则更新同一个方案（修订 +1）
+    if (kind === 'adopt') { const A = l.agent, w = A.work, n = +sub, v = w.versions[n - 1], prevId = w.adopted?.scheme, sid = prevId || String.fromCharCode(65 + (l.schemes || []).length);
+      const scheme = {id: sid, title: v.title, finishes: v.finishes, soft: v.soft, pending: true, origin: {conv: A.convId, n, mi: v.mi, at: v.at}};
+      l.schemes = prevId ? l.schemes.map(x => x.id === sid ? scheme : x) : [...(l.schemes || []), scheme];
+      l.revisions = {...l.revisions, [sid]: prevId ? (l.revisions?.[sid] || 1) + 1 : 1}; w.adopted = {n, scheme: sid};
+      A.messages.push({role: 'sys', text: prevId ? `已采用 v${n}，更新待审方案 ${sid}（修订 ${l.revisions[sid]}）` : `已采用 v${n} 为待审方案 ${sid}`});
+      l.events.push({kind: 'agent', at: Date.now(), text: `采用 Agent 工作方案 v${n}「${v.title}」为待审方案 ${sid}`}); toast(prevId ? `方案 ${sid} 已更新为 v${n}，核对后发布` : `已采用为待审方案 ${sid}，核对后发布`); }
   },
   generate: el => { const l = leadById(el.dataset.v); l.stage = 'generating'; save(); render(); later(() => { l.stage = 'ready'; l.schemes = makeSchemes(l.facets, l.stones); save(); render(); }, 2600); return false; },
   regen: el => actions.generate(el),
@@ -538,18 +858,26 @@ function applyTheme() { if (state.theme === 'system') delete document.documentEl
 
 // ---------- 渲染 ----------
 const demoScheme = makeSchemes(['f1-living', 'f1-dining', 'f1-wall', 's12'], ['yudu', 'shaanna'])[0];
+let stageURL = ''; // 画面换图时先保留上一张，避免逐步出图时闪白
+const shownURL = new Map(); // 已出过的图：重绘时同步填回，不留空白帧
+const imgKey = img => [img.dataset.render, img.dataset.lead, img.dataset.cand, img.dataset.peek, img.dataset.ver, img.dataset.n, img.dataset.scheme, img.dataset.w, img.dataset.h].join('|');
 function fillRenders(root) {
-  const imgs = [...root.querySelectorAll('img[data-render]')];
+  const all = [...root.querySelectorAll('img[data-render]')];
+  for (const img of all) { const hit = shownURL.get(imgKey(img)); if (hit && !img.dataset.demo) img.src = hit.url; }
+  const imgs = all;
   let i = 0;
   const step = () => { const img = imgs[i++]; if (!img) return;
-    const l = leadById(img.dataset.lead || img.dataset.cand);
-    const sc = img.dataset.demo ? demoScheme : img.dataset.cand ? candidateOf(l) : l?.schemes?.find(s => s.id === (img.dataset.scheme || 'A')) || l?.schemes?.[0];
-    if (sc) { const url = renderImage(img.dataset.render, sc, +(img.dataset.w || 960), +(img.dataset.h || 600)); if (url) img.src = url; }
+    const ver = img.dataset.ver?.split(':'), l = leadById(img.dataset.lead || img.dataset.cand || img.dataset.peek || ver?.[0]);
+    const sc = img.dataset.demo ? demoScheme : ver ? versionOf(l, ver[1], +ver[2]) : img.dataset.peek ? peekOf(l) : img.dataset.cand ? candidateOf(l) : l?.schemes?.find(s => s.id === (img.dataset.scheme || 'A')) || l?.schemes?.[0];
+    if (sc) { const url = renderImage(img.dataset.render, sc, +(img.dataset.w || 960), +(img.dataset.h || 600)); if (url) { img.src = url; shownURL.set(imgKey(img), {url}); if (img.classList.contains('stage__img')) stageURL = url; } }
     setTimeout(step, 0); };
   setTimeout(step, 20);
 }
 let unmount = [];
-function mountViewers(root) { root.querySelectorAll('[data-viewer]').forEach(host => { const l = leadById(host.dataset.viewer), sc = schemesOf(l).find(x => x.id === uiOf(l).scheme) || {finishes: {}}; unmount.push(mountViewer(host, sc, host.dataset.floor, 'floor')); }); }
+const cmpSync = {}; // 对比时左右两个 3D 视图共用相机：转一边，另一边跟着转
+function mountViewers(root) { root.querySelectorAll('[data-viewer]').forEach(host => { const l = leadById(host.dataset.viewer), ui = uiOf(l), s = schemesOf(l).find(x => x.id === ui.scheme) || {finishes: {}};
+  const sc = host.dataset.side === 'left' ? cmpScheme(l, ui.cmp?.left) || {finishes: {}} : s;
+  unmount.push(mountViewer(host, sc, host.dataset.floor, 'floor', host.dataset.side ? cmpSync : undefined)); }); }
 function view() {
   const {parts, q} = parse();
   if (!state.session && parts[0] !== 'login') { go('/login'); return null; }
@@ -573,7 +901,12 @@ function render() {
   timers.forEach(clearTimeout); timers = []; unmount.forEach(f => f()); unmount = [];
   const {path} = parse(), y = scrollY, html = view();
   if (html == null) return;
-  const root = document.querySelector('#app'); root.innerHTML = html;
+  // 原型整页重绘：已经在屏上的浮层不再重播入场动画；循环动画按时钟接续相位，避免每步“闪一下”
+  const root = document.querySelector('#app'), keyOf = el => el.getAttribute('aria-label') || el.classList[0];
+  const kept = new Set([...root.querySelectorAll('.float, .agent-focus, .stage-busy')].map(keyOf));
+  const now = Date.now(); for (const ms of [1000, 1200, 1400, 1800, 2600]) root.style.setProperty(`--p${ms}`, `${-(now % ms)}ms`);
+  root.innerHTML = html;
+  root.querySelectorAll('.float, .agent-focus, .stage-busy').forEach(el => { if (kept.has(keyOf(el))) el.classList.add('is-kept'); });
   if (path !== lastPath) {
     scrollTo(0, 0);
     if (!reduced()) [...root.querySelectorAll('.page > *, .float')].slice(0, 8).forEach((el, i) => el.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 360, delay: i * 30, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards'}));
@@ -584,7 +917,21 @@ function render() {
   root.querySelector('#gsearch')?.addEventListener('change', e => go('/leads?t=' + encodeURIComponent(e.target.value.trim())));
   root.querySelector('#dname')?.addEventListener('input', e => { state.draft.name = e.target.value; save(); });
   root.querySelector('#dnote')?.addEventListener('input', e => { state.draft.note = e.target.value; save(); });
-  const log = root.querySelector('#agent-log'); if (log) log.scrollTop = log.scrollHeight;
+  const log = root.querySelector('#agent-log'), target = root.querySelector('.msg--target');
+  if (target) target.scrollIntoView({block: 'center'}); else if (log) log.scrollTop = log.scrollHeight;
+  // 对比分割线：拖动或方向键；只改 CSS 变量，不重绘
+  const cmpBox = root.querySelector('[data-cmp]');
+  if (cmpBox) {
+    const keep = pct => { const l = current(); if (l) { uiOf(l).split = Math.round(pct); save(); } };
+    const at = x => { const r = cmpBox.getBoundingClientRect(), pct = Math.min(98, Math.max(2, (x - r.left) / r.width * 100)); cmpBox.style.setProperty('--split', `${pct}%`); return pct; };
+    cmpBox.addEventListener('pointerdown', e => { if (e.target.closest('.caption, .float, .toolbar')) return; let pct = at(e.clientX); cmpBox.setPointerCapture(e.pointerId);
+      const mv = ev => { pct = at(ev.clientX); }, up = () => { cmpBox.removeEventListener('pointermove', mv); cmpBox.removeEventListener('pointerup', up); keep(pct); };
+      cmpBox.addEventListener('pointermove', mv); cmpBox.addEventListener('pointerup', up); });
+    root.querySelector('[data-cmp-handle]')?.addEventListener('keydown', e => { if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; e.preventDefault();
+      const r = cmpBox.getBoundingClientRect(), cur = parseFloat(getComputedStyle(cmpBox).getPropertyValue('--split')) || 50;
+      const pct = Math.min(98, Math.max(2, (String(getComputedStyle(cmpBox).getPropertyValue('--split')).includes('px') ? cur / r.width * 100 : cur) + (e.key === 'ArrowLeft' ? -5 : 5)));
+      cmpBox.style.setProperty('--split', `${pct}%`); keep(pct); });
+  }
   const visit = readonly() && state.visits[0]?.live ? state.visits[0] : null, title = root.querySelector('h1')?.textContent?.trim();
   if (visit && title && !visit.pages.includes(title)) visit.pages.push(title);
   fillRenders(root); mountViewers(root); save();

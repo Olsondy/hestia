@@ -23,16 +23,13 @@ Named after Hestia, the Greek goddess of the hearth and, in myth, the first buil
 
 ## Promo videos
 
-<table>
-  <tr>
-    <td width="64%"><a href="docs/assets/video/hestia-enterprise.mp4"><img src="docs/assets/video/poster-enterprise.jpg" alt="Workbench promo video"></a></td>
-    <td width="36%"><a href="docs/assets/video/hestia-owner.mp4"><img src="docs/assets/video/poster-owner.jpg" alt="Client promo video"></a></td>
-  </tr>
-  <tr>
-    <td align="center">▶ Enterprise workbench (30 s)</td>
-    <td align="center">▶ Client app (30 s)</td>
-  </tr>
-</table>
+**Enterprise workbench** (30 s)
+
+https://github.com/user-attachments/assets/2a0ffaac-8594-477a-8390-972e1195dd89
+
+**Client app** (30 s)
+
+https://github.com/user-attachments/assets/544fe5fb-d595-4be3-b568-1348abe935ae
 
 The UI is in Simplified Chinese; it targets users in mainland China.
 

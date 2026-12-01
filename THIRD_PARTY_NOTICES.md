@@ -51,7 +51,7 @@
 
 模型和纹理由项目代码生成，当前没有外部商业家具资产库。工作台标题字体随仓库提供。
 
-## 宣传片音乐与音效（`docs/assets/video/`、`example/promo-films/`）
+## 宣传片音乐与音效（`example/promo-films/`）
 
 - 配乐：Mixkit Stock Music Free License（https://mixkit.co/license/#musicFree），可商用、免署名，不允许单独再分发，仓库只保存下载地址。企业版 “House Vibez”（Lily J）；业主版 “Piano Reflections”（Ahjay Stelino）、口播版 “Walking in the Park”（Diego Nava）。
 - 音效：Freesound 上以 CC0 发布的 9 条音效，逐条来源见 `example/promo-films/film/public/audio/sfx/FREESOUND-CREDITS.md`。

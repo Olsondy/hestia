@@ -23,16 +23,13 @@
 
 ## 宣传片
 
-<table>
-  <tr>
-    <td width="64%"><a href="docs/assets/video/hestia-enterprise.mp4"><img src="docs/assets/video/poster-enterprise.jpg" alt="企业工作台宣传片"></a></td>
-    <td width="36%"><a href="docs/assets/video/hestia-owner.mp4"><img src="docs/assets/video/poster-owner.jpg" alt="客户端宣传片"></a></td>
-  </tr>
-  <tr>
-    <td align="center">▶ 企业工作台（30 秒）</td>
-    <td align="center">▶ 客户端（30 秒）</td>
-  </tr>
-</table>
+**企业工作台**（30 秒）
+
+https://github.com/user-attachments/assets/2a0ffaac-8594-477a-8390-972e1195dd89
+
+**客户端**（30 秒）
+
+https://github.com/user-attachments/assets/544fe5fb-d595-4be3-b568-1348abe935ae
 
 ## 功能
 

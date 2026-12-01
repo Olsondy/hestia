@@ -1,6 +1,6 @@
 # Hestia 宣传片工程
 
-两支 30 秒宣传片的源码：企业版（1920×1080，工作台）和业主版（1080×1920，手机 H5，带口播）。用 Remotion 制作，画面全部来自本地运行的真实应用和 `pnpm demo:seed` 的虚构演示数据。设计依据、分镜与已知取舍见 [film/SPEC.md](film/SPEC.md)，业主版口播见 [film/voiceover-owner.md](film/voiceover-owner.md)。README 里的压缩版成片在 `docs/assets/video/`。
+两支 30 秒宣传片的源码：企业版（1920×1080，工作台）和业主版（1080×1920，手机 H5，带口播）。用 Remotion 制作，画面全部来自本地运行的真实应用和 `pnpm demo:seed` 的虚构演示数据。设计依据、分镜与已知取舍见 [film/SPEC.md](film/SPEC.md)，业主版口播见 [film/voiceover-owner.md](film/voiceover-owner.md)。README 播放的压缩版成片上传为 GitHub 附件（见 #73），不提交进仓库。
 
 ## 目录
 

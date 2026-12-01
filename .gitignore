@@ -28,3 +28,6 @@ private-data/
 example/pdf/
 apps/web/public/vendor/
 .worktree/
+
+# Promo films are hosted as GitHub attachments (#73), not committed.
+docs/assets/video/

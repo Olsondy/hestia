@@ -28,13 +28,22 @@ export const schemeDecisionSchema = z.object({
 export type SchemeDecision = z.infer<typeof schemeDecisionSchema>;
 
 export type SchemeCandidateIssue = { code: string; objectId?: string; message: string; severity: 'conflict' | 'hint' };
-export type SchemeCandidateView = {
-  id: string; requestId: string; taskId: string; baseRevision: number; stale: boolean;
-  name: string; summary: string; status: 'draft' | 'adopted' | 'discarded'; adoptedSchemeId: string | null;
-  surfaceDesign: SurfaceDesign; issues: SchemeCandidateIssue[];
-  softStyle: SoftStyleSummary | null; softChoices: SoftStyleSummary[];
-  render: FinishSchemeView['render']; createdAt: string;
+
+/** K06-4 (ADR-0021): what a turn started from — a version of the working scheme, a lead scheme, or the blank space. */
+export const versionBaseSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('version'), n: z.number().int().positive() }).strict(),
+  z.object({ kind: z.literal('scheme'), schemeId: idSchema }).strict(),
+]);
+export type VersionBaseInput = z.infer<typeof versionBaseSchema>;
+export type VersionBase = { kind: 'version'; n: number } | { kind: 'scheme'; schemeId: string; ordinal: number; revision: number };
+/** Finishes and soft style that differ from the base, each side as a short line (stone, size, pattern, border). */
+export type SchemeDiff = { finishes: { finishId: string; name: string; before: string | null; after: string | null }[];
+  softStyle?: { before: string | null; after: string | null } };
+export type SchemeVersionView = {
+  id: string; conversationId: string; taskId: string; n: number; base: VersionBase | null; baseRevision: number; stale: boolean;
+  name: string; summary: string; surfaceDesign: SurfaceDesign; issues: SchemeCandidateIssue[];
+  softStyle: SoftStyleSummary | null; softChoices: SoftStyleSummary[]; diff: SchemeDiff;
+  render: FinishSchemeView['render']; adoptedSchemeId: string | null; createdAt: string;
 };
-export const adoptSchemeCandidateSchema = z.object({ operationId: idSchema }).strict();
+export const adoptSchemeVersionSchema = z.object({ operationId: idSchema }).strict();
 export const publishSchemeSchema = z.object({ operationId: idSchema }).strict();
-export const discardSchemeCandidateSchema = z.object({ operationId: idSchema }).strict();

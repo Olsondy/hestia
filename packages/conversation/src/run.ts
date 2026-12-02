@@ -4,7 +4,7 @@ import type { ConversationOutcome } from '../../contracts/src/tasks';
 import { executeCommandInTransaction } from '../../commands/src/service';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, pool, transaction, type Database } from '../../persistence/src/client';
-import { leadContext, proposeSchemeInTransaction } from '../../finish-requests/src/agent';
+import { leadContext } from '../../finish-requests/src/agent';
 import { designTasks, operations, projects, taskEvents } from '../../persistence/src/schema';
 import { canAccessProject } from '../../workspaces/src/access';
 import { appendEvent, taskRow, type TaskRow } from '../../tasks/src/service';
@@ -100,14 +100,9 @@ async function commitResponse(claim: TaskClaim, response: ModelResponse) {
     }
     let outcome: ConversationOutcome;
     if (decision.kind === 'propose_scheme') {
-      // K03 (ADR-0019): the application checks and stores the candidate; a rejected proposal stores nothing.
-      const result = await proposeSchemeInTransaction(client, { projectId: row.project_id, actorId: row.actor_id, taskId: row.id,
-        operationId: conversation.operationId, baseRevision: row.expected_revision, decision });
-      await fenced(client, claim);
-      outcome = result.status === 'candidate'
-        ? { kind: 'scheme_candidate', message: '整体方案候选已生成并通过校验，正在出图；空间和已有方案都没有改变，采用后才会成为待审方案。',
-          schemeCandidateId: result.candidateId, schemeIssues: result.issues }
-        : { kind: 'no_change', message: result.message, schemeIssues: result.issues };
+      // Lead turns run the K06-2 tool loop; on any other project a whole scheme has nowhere to go.
+      outcome = { kind: 'no_change', message: '整体方案只能在企业线索的空间里提出；这个项目不是线索，空间未修改。',
+        schemeIssues: [{ code: 'SCHEME_NOT_LEAD', severity: 'conflict', message: '这个项目不是企业线索的空间。' }] };
     }
     else if (decision.kind === 'answer' || decision.kind === 'clarification') {
       // Generated prose is never promoted to an authoritative claim that a mutation occurred.
@@ -161,7 +156,6 @@ async function commitResponse(claim: TaskClaim, response: ModelResponse) {
       if (!response.brief) brief.workCompleted = ['已保存本轮答复'];
       if (outcome.kind === 'applied') brief.workCompleted.push('已提交精确局部修改');
       if (outcome.kind === 'candidate') brief.workCompleted.push('已生成并检查单房间候选');
-      if (outcome.kind === 'scheme_candidate') brief.workCompleted.push('已生成并检查整体方案候选');
       if (response.brief && outcome.kind === 'answer') outcome.message = '本轮需求整理已保存，空间未修改；尚未生成或采用设计方案。';
     }
     // A scheme candidate lives on the lead, not in the task: the turn completes, so other members can keep working on the lead.

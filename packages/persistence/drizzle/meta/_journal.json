@@ -120,6 +120,20 @@
       "when": 1796205613113,
       "tag": "0016_agent_steps",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796206835284,
+      "tag": "0017_drop_scheme_candidates",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796206849037,
+      "tag": "0018_scheme_versions",
+      "breakpoints": true
     }
   ]
 }

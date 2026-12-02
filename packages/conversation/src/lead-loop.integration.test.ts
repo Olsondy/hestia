@@ -17,7 +17,7 @@ import { runTask } from '../../tasks/src/runner';
 import { createService, enableModel, updateModel } from '../../model-registry/src/service';
 import { updateEnterprise } from '../../model-registry/src/grants';
 import { createMemberRequest } from '../../finish-requests/src/service';
-import { listSchemeCandidates } from '../../finish-requests/src/agent';
+import { readLeadConversation } from '../../finish-requests/src/conversation';
 import { LEAD_INSTRUCTIONS_VERSION } from './lead-context';
 import { LEAD_TOOL_CONTRACT_VERSION } from './lead-tools';
 import { promptOf, scriptedModel, type ScriptedModel, type ScriptStep } from './lead-fixture';
@@ -78,7 +78,7 @@ after(async () => {
   } finally { await pool.end(); }
 });
 
-test('the tools run in order; a refused call goes back to the model, which corrects it, and the checked draft becomes a candidate', async () => {
+test('the tools run in order; a refused call goes back to the model, which corrects it, and the checked draft becomes a version', async () => {
   const sent = fake.requests.length;
   const task = await turn('客厅地面大气一点，白色大理石', [
     { tools: [tool('understand', { summary: '客厅地面要大气、白色', requirements: ['客厅地面', '白色大理石'] }), tool('search_stones', { query: '白' })] },
@@ -88,7 +88,7 @@ test('the tools run in order; a refused call goes back to the model, which corre
     { text: '客厅地面用白色大理石 1200 大板直铺，加深色波打线。' },
   ]);
   assert.equal(task.status, 'completed', JSON.stringify(task.error));
-  assert.equal(task.conversation!.outcome!.kind, 'scheme_candidate');
+  assert.equal(task.conversation!.outcome!.kind, 'scheme_version');
   assert.equal(await replyOf(task.id), '客厅地面用白色大理石 1200 大板直铺，加深色波打线。');
   const steps = await stepsOf(task.id);
   assert.deepEqual(steps.map(s => `${s.kind}:${s.kind === 'tool' ? s.name : ''}:${s.status}`), [
@@ -114,15 +114,15 @@ test('the tools run in order; a refused call goes back to the model, which corre
   // Only the enterprise tools are offered; the stone catalog arrives through search_stones, not the prompt.
   assert.deepEqual(fake.requests[sent].tools!.map(t => t.function.name).sort(), ['check_scheme', 'choose_stones', 'search_stones', 'set_soft_style', 'set_tiling', 'understand']);
   assert.equal(promptOf(fake.requests[sent]).lead.stones, undefined);
-  const [candidate] = await listSchemeCandidates(member, workspaceId, lead.id);
-  assert.deepEqual([candidate.id, candidate.name, candidate.surfaceDesign.tilings[0].tile.length], [task.conversation!.outcome!.schemeCandidateId, '白色大气', 1.2]);
+  const [version] = (await readLeadConversation(member, workspaceId, lead.id))!.versions;
+  assert.deepEqual([version.id, version.n, version.name, version.surfaceDesign.tilings[0].tile.length], [task.conversation!.outcome!.version!.id, 1, '白色大气', 1.2]);
 });
 
 test('limits end the turn with what is saved and say so: model calls, tool calls and time', async () => {
-  const byCalls = await turn('出方案', [{ tools: [tool('set_tiling', floor), tool('set_soft_style', style)] }, { tools: [tool('understand', { summary: '再想想', requirements: [] })] }],
-    { leadLimits: { modelCalls: 2 } });
-  assert.equal(byCalls.conversation!.outcome!.kind, 'scheme_candidate', 'the saved draft still becomes a candidate');
-  assert.match(String(await replyOf(byCalls.id)), /模型调用上限（2 次）.*整理成候选/);
+  const byCalls = await turn('出方案', [{ tools: [tool('set_tiling', { ...floor, stoneId: 'demo-beige-marble', tile: { lengthMm: 1800, widthMm: 900 } }), tool('set_soft_style', style)] },
+    { tools: [tool('understand', { summary: '再想想', requirements: [] })] }], { leadLimits: { modelCalls: 2 } });
+  assert.equal(byCalls.conversation!.outcome!.kind, 'scheme_version', 'the saved draft still becomes a version');
+  assert.match(String(await replyOf(byCalls.id)), /模型调用上限（2 次）.*已保存为 v2/);
   const byTools = await turn('出方案', [{ tools: [tool('understand', { summary: '理解', requirements: [] }), tool('search_stones', {})] }], { leadLimits: { toolCalls: 1 } });
   assert.deepEqual((await stepsOf(byTools.id)).map(s => s.name).slice(1), ['understand']);
   assert.match(String(await replyOf(byTools.id)), /工具调用上限（1 次）/);

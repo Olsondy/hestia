@@ -13,7 +13,7 @@ import { SchemeViewer } from '../client/scheme-viewer';
 import type { SceneSnapshot } from '../client/client-api';
 import { actionsOf, ago, leadsOf, Note, Shell, tidy, useWorkbench, who, roProps } from './workbench-app';
 import { Modal, ShareDialog, useBindingActions } from './workbench-share';
-import { AgentPanel, asScheme, labelOf, useCandidates, useSchemeActions, type Shown } from './workbench-agent';
+import { AgentPanel, asScheme, labelOf, letterOf, useConversation, useSchemeActions, type Shown } from './workbench-agent';
 
 // ---------- 共用 ----------
 type Stage = 'review' | 'published' | 'confirmed';
@@ -134,40 +134,53 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
   // Agent needs a space with finishes: drawings must be converted (or assisted) first.
   const agentBlocked = !lead.finishes.length || ['awaiting_drawing', 'converting', 'assisted_conversion', 'conversion_failed'].includes(lead.status)
     ? lead.status === 'assisted_conversion' ? '图纸完成辅助转换后，才能让 Agent 出方案。' : '空间还没有可铺贴的饰面，暂时不能让 Agent 出方案。' : '';
-  const candidates = useCandidates(lead, !agentBlocked);
-  const list: Shown[] = [...lead.schemes, ...(candidates.data ?? []).filter(c => c.status === 'draft').map(asScheme)];
+  // K06-4 (ADR-0021): the open conversation's working scheme sits in the scheme list as one entry, showing one version at a time.
+  const conversation = useConversation(lead, !agentBlocked);
+  const versions = conversation.data?.versions ?? [], adopted = conversation.data?.adopted ?? null;
+  const [ver, setVer] = useState<number | null>(null), shownN = Math.min(ver ?? versions.length, versions.length);
+  const working = versions.length ? asScheme(versions[shownN - 1]) : undefined;
+  const list: Shown[] = [...lead.schemes, ...working ? [working] : []];
   const [schemeId, setSchemeId] = useState(confirmedId ?? lead.schemes[0]?.id);
   const [tab, setTab] = useState<Tab>('scheme'), [left, setLeft] = useState(true), [agent, setAgent] = useState(false), [view, setView] = useState<'image' | '3d' | 'plan'>('image');
   const levels = levelsOf(lead.finishes), [level, setLevel] = useState(levels[0]?.[0] ?? '');
-  const scheme = list.find(s => s.id === schemeId) ?? list[0];
+  const scheme = schemeId === 'work' ? working ?? list[0] : list.find(s => s.id === schemeId) ?? list[0];
+  const latestN = versions.length, history = !!scheme?.version && scheme.version.n < latestN;
+  const adoptedLetter = adopted ? letterOf(lead, adopted.schemeId) : '', adoptedPending = !!lead.schemes.find(s => s.id === adopted?.schemeId)?.pendingReview;
   const image = imageOf(scheme), a = actionsOf(lead);
-  const scenePath = scheme?.candidate ? `candidates/${scheme.id}/scene` : `schemes/${scheme?.id}/scene`;
+  const scenePath = scheme?.version ? `versions/${scheme.id}/scene` : `schemes/${scheme?.id}/scene`;
   const scene = useQuery({ queryKey: ['lead-scene', lead.id, scheme?.id, scheme?.revision], enabled: view !== 'image' && !!scheme?.render,
     queryFn: () => get<{ scene: SceneSnapshot }>(`/api/workspaces/${workspace.id}/leads/${lead.id}/${scenePath}`).then(r => r.scene) });
   const levelName = levels.find(([key]) => key === level)?.[1] ?? '';
   const follow = useFollow(lead), schemeActions = useSchemeActions(lead);
   const toggleLeft = () => { const next = !left; setLeft(next); if (next && narrow()) setAgent(false); };
   const toggleAgent = () => { const next = !agent; setAgent(next); if (next && narrow()) setLeft(false); };
-  const showCandidate = (id: string) => { setSchemeId(id); setView('image'); setTab('scheme'); if (!narrow()) setLeft(true); };
+  const pickScheme = (id: string) => { const isVersion = versions.some(item => item.id === id); setSchemeId(isVersion ? 'work' : id); if (isVersion) setVer(null); };
+  const showVersion = (id: string) => { const found = versions.find(item => item.id === id); if (!found) return;
+    setSchemeId('work'); setVer(found.n === latestN ? null : found.n); setView('image'); setTab('scheme'); if (!narrow()) setLeft(true); };
 
   const media = !scheme ? <div className="stage__plan"><p>{lead.status === 'assisted_conversion' ? '图纸在排队，整理户型并出方案后在这里显示' : lead.status === 'awaiting_drawing' ? '客户还没有上传图纸' : lead.status === 'conversion_failed' ? '客户的图纸没能自动识别' : '方案生成后在这里显示'}</p></div>
     : view !== 'image' ? <div className="stage__3d"><SchemeViewer scene={scene.data} plan={view === 'plan'}/></div>
       // eslint-disable-next-line @next/next/no-img-element
-      : image ? <img className="stage__img" src={image} alt={`${scheme.candidate ? 'Agent 候选' : `方案 ${labelOf(scheme)}`} 效果图（示意）`}/>
+      : image ? <img className="stage__img" src={image} alt={`${scheme.version ? `工作方案 v${scheme.version.n}` : `方案 ${labelOf(scheme)}`} 效果图（示意）`}/>
         : <div className="stage__plan"><p>{scheme.render?.status === 'failed' ? '效果图生成失败' : '效果图生成中，完成后在这里显示'}</p></div>;
   const reconfirm = lead.confirmation && !lead.confirmation.current;
-  const hidden = !!scheme && (!!scheme.candidate || scheme.pendingReview || lead.status !== 'published');
+  const hidden = !!scheme && (!!scheme.version || scheme.pendingReview || lead.status !== 'published');
   const tabs: [Tab, string][] = [['scheme', '方案'], ['client', '客户与跟进'], ['share', '分享与绑定']];
   const publish = usePublish(lead), [sharing, setSharing] = useState(false);
   const shareable = lead.origin === 'member' && lead.status === 'published' && !lead.customer;
-  const actionError = (schemeActions.adopt.error ?? schemeActions.discard.error ?? schemeActions.publish.error) as Error | null;
-  // Adopting, discarding and publishing are confirmed in the workbench's own modal (same as binding actions), not window.confirm.
+  const actionError = (schemeActions.adopt.error ?? schemeActions.publish.error) as Error | null;
+  // Adopting and publishing are confirmed in the workbench's own modal (same as binding actions), not window.confirm.
   const [ask, setAsk] = useState<{ title: string; text: string; action: string; danger?: boolean; run: () => void } | null>(null);
-  const adopt = (id: string) => setAsk({ title: '采用为待审方案', text: '采用后成为线索的待审方案，客户仍看不到；核对后再发布。', action: '采用', run: () =>
-    schemeActions.adopt.mutate(id, { onSuccess: next => { const added = [...next.schemes].filter(s => s.pendingReview).sort((x, y) => y.ordinal - x.ordinal)[0]; if (added) setSchemeId(added.id); } }) });
-  const foot = scheme?.candidate ? <><span className="hint">{actionError ? actionError.message : scheme.candidate.stale ? '空间在候选生成后已经变化，这个候选不能采用，请让 Agent 重新出方案。' : '候选客户看不到。采用后成为待审方案，核对后再发布。'}</span>
-      <button className="btn btn--secondary" disabled={ro || schemeActions.discard.isPending} {...roProps(ro)} onClick={() => setAsk({ title: '放弃候选', text: '放弃后不能再采用这个候选。', action: '放弃', danger: true, run: () => schemeActions.discard.mutate(scheme.id) })}>放弃候选</button>
-      <button className="btn btn--primary btn--grow" disabled={ro || scheme.candidate.stale || schemeActions.adopt.isPending} {...roProps(ro)} onClick={() => adopt(scheme.id)}>{schemeActions.adopt.isPending ? '正在采用…' : '采用为待审方案'}</button></>
+  const adopt = (id: string) => { const found = versions.find(item => item.id === id); if (!found) return;
+    setAsk({ title: `采用 v${found.n}`, text: adopted && adoptedPending ? `会更新待审方案 ${adoptedLetter}（现在是 v${adopted.n}），客户仍看不到；核对后再发布。`
+      : '采用后成为线索的一套待审方案，客户仍看不到；核对后再发布。', action: '采用', run: () => schemeActions.adopt.mutate(id) }); };
+  const v = scheme?.version;
+  const foot = v ? adopted?.n === v.n
+      ? <><span className="hint">{`v${v.n} 已采用为方案 ${adoptedLetter}。继续和 Agent 改出新版本后，可以再采用来更新它。`}</span>
+        <button className="btn btn--secondary btn--grow" onClick={() => setSchemeId(adopted.schemeId)}>查看方案 {adoptedLetter}</button></>
+      : <><span className="hint">{actionError ? actionError.message : v.stale ? '空间在这一版生成后已经变化，不能采用，请让 Agent 按现在的空间重新出方案。'
+          : `工作方案客户看不到。${adopted ? adoptedPending ? `采用后更新方案 ${adoptedLetter}（现在是 v${adopted.n}）` : `方案 ${adoptedLetter} 已发布，采用后另成一套待审方案` : '采用后成为待审方案'}，核对后再发布。`}</span>
+        <button className="btn btn--primary btn--grow" disabled={ro || v.stale || schemeActions.adopt.isPending} {...roProps(ro)} onClick={() => adopt(v.id)}>{schemeActions.adopt.isPending ? '正在采用…' : `采用 v${v.n}`}</button></>
     : scheme?.pendingReview ? <><span className="hint">{actionError ? actionError.message : `待审方案 ${labelOf(scheme)} 客户看不到。核对效果图与清单后发布${lead.status === 'published' ? '' : '；线索发布后客户才能看到'}。`}</span>
       <button className="btn btn--primary btn--grow" disabled={ro || schemeActions.publish.isPending} {...roProps(ro)} onClick={() => setAsk({ title: `发布方案 ${labelOf(scheme)}`, text: '发布后客户就能看到这套方案。', action: '发布', run: () => schemeActions.publish.mutate(scheme.id) })}>{schemeActions.publish.isPending ? '正在发布…' : `发布方案 ${labelOf(scheme)}`}</button></>
     : lead.status === 'assisted_conversion' ? <><span className="hint">客户的图纸在排队：整理户型后出方案，直接发布给客户。</span>
@@ -182,8 +195,8 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
 
   return <Shell nav="leads"><section className={`canvas${left ? ' has-left' : ''}${showAgent ? ' has-right' : ''}`}>
     <div className="stage">{media}</div>
-    <div className="caption"><b>{scheme ? scheme.candidate ? `Agent 候选 · ${scheme.name}` : `方案 ${labelOf(scheme)} · ${scheme.name}` : '还没有方案'}</b>
-      {scheme && <span>{hidden ? scheme.candidate ? '候选 · 客户不可见' : '待审 · 客户不可见' : `修订 ${scheme.revision}${scheme.id === confirmedId ? (reconfirm ? ' · 确认后又调整过' : ' · 客户已确认') : ''}`} · {view === 'image' ? '效果图示意' : view === 'plan' ? '平面图 · 拖动平移' : '拖动旋转'}</span>}
+    <div className="caption"><b>{scheme ? v ? `工作方案 v${v.n}${history ? '（历史版本）' : ''} · ${scheme.name}` : `方案 ${labelOf(scheme)} · ${scheme.name}` : '还没有方案'}</b>
+      {scheme && <span>{hidden ? v ? `客户不可见${adopted?.n === v.n ? ` · 已采用为方案 ${adoptedLetter}` : ''}` : '待审 · 客户不可见' : `修订 ${scheme.revision}${scheme.id === confirmedId ? (reconfirm ? ' · 确认后又调整过' : ' · 客户已确认') : ''}`} · {view === 'image' ? '效果图示意' : view === 'plan' ? '平面图 · 拖动平移' : '拖动旋转'}</span>}
       {scheme && <SchemeInfo scheme={scheme} title={`${labelOf(scheme)} · ${scheme.name}`} className="caption__info"/>}</div>
     {left && <aside className="float float--left" aria-label="方案与客户">
       <header className="float__head"><Link className="back" href={`${base}/leads`}><Icon name="back" size={16}/> 线索</Link>
@@ -192,11 +205,11 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
           {a.contact && <span className="tag tag--act">请求联系</span>}{a.apply && <span className="tag tag--act">绑定申请</span>}</p>
         <div className="segmented" role="tablist">{tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}</div>
       </header>
-      <div className="float__body">{tab === 'scheme' ? <SchemeTab lead={lead} list={list} scheme={scheme} onPick={setSchemeId} level={level} levelName={levelName}/>
+      <div className="float__body">{tab === 'scheme' ? <SchemeTab lead={lead} list={list} scheme={scheme} latestN={latestN} onPick={pickScheme} level={level} levelName={levelName}/>
         : tab === 'client' ? <ClientTab lead={lead} follow={follow}/> : <ShareTab lead={lead} onShare={() => setSharing(true)}/>}</div>
       {foot && <footer className="float__foot">{foot}</footer>}
     </aside>}
-    {showAgent && <AgentPanel lead={lead} shown={scheme} onClose={() => setAgent(false)} onShow={showCandidate}/>}
+    {showAgent && <AgentPanel lead={lead} shown={scheme} onClose={() => setAgent(false)} onShow={showVersion} onAdopt={adopt}/>}
     <ShareDialog lead={lead} open={sharing} onClose={() => setSharing(false)}/>
     <Modal open={!!ask} onClose={() => setAsk(null)} label={ask?.title ?? '确认'}>{ask && <>
       <h2>{ask.title}</h2><p>{ask.text}</p>
@@ -211,6 +224,9 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
         <button aria-pressed={view === 'image'} onClick={() => setView('image')}><Icon name="image" size={15} strokeWidth={1.6}/>效果图</button>
         <button aria-pressed={view === '3d'} onClick={() => setView('3d')} disabled={!scheme.render}><Icon name="cube" size={15} strokeWidth={1.6}/>3D</button>
         <button aria-pressed={view === 'plan'} onClick={() => setView('plan')} disabled={!scheme.render}><Icon name="plan" size={15} strokeWidth={1.6}/>平面图</button></div></>}
+      {v && latestN > 1 && <><span className="toolbar__sep"/><div className="segmented segmented--bare" role="radiogroup" aria-label="版本">{versions.slice(-5).map(item =>
+        <button key={item.id} role="radio" aria-checked={item.n === v.n} aria-pressed={item.n === v.n} onClick={() => setVer(item.n === latestN ? null : item.n)}
+          title={adopted?.n === item.n ? `已采用为方案 ${adoptedLetter}` : undefined}>v{item.n}{adopted?.n === item.n && <i className="ver-dot" aria-label="已采用"/>}</button>)}</div></>}
       <span className="toolbar__sep"/>
       <button className="tool tool--label" aria-pressed={showAgent} onClick={toggleAgent} disabled={!!agentBlocked} title={agentBlocked || undefined}><Icon name="spark" size={16} strokeWidth={1.6}/> Agent</button>
     </div>
@@ -243,28 +259,28 @@ function useAddNote(lead: LeadView) {
   });
 }
 
-function SchemeTab({ lead, list, scheme, onPick, level, levelName }: { lead: LeadView; list: Shown[]; scheme: Shown | undefined; onPick: (id: string) => void; level: string; levelName: string }) {
+function SchemeTab({ lead, list, scheme, latestN, onPick, level, levelName }: { lead: LeadView; list: Shown[]; scheme: Shown | undefined; latestN: number; onPick: (id: string) => void; level: string; levelName: string }) {
   if (!scheme) return <p className="muted">{lead.status === 'assisted_conversion' ? '客户的图纸在排队，整理户型后出方案。'
     : lead.status === 'conversion_failed' ? `图纸没能自动识别：${lead.conversionError ?? ''}客户可以重新上传，或交给企业整理。`
       : lead.status === 'converting' ? '图纸正在自动识别。' : lead.status === 'awaiting_drawing' ? '客户还没有上传图纸。' : '还没有方案。可以打开 Agent 助手，让它在企业目录内出整体方案。'}</p>;
   const confirmedId = lead.confirmation?.schemeId;
   const here = lead.finishes.filter(f => (f.levelId ?? '') === level), soft = scheme.softStyle;
   return <>
-    <ul className="schemes">{list.map(item => <li key={item.id}><button className={`scheme${item.candidate ? ' scheme--cand' : ''}`} aria-pressed={item.id === scheme.id} onClick={() => onPick(item.id)}>
+    <ul className="schemes">{list.map(item => <li key={item.id}><button className={`scheme${item.version ? ' scheme--cand' : ''}`} aria-pressed={item.id === scheme.id} onClick={() => onPick(item.id)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {imageOf(item) ? <img className="scheme__thumb" src={imageOf(item)!} alt=""/> : <span className="scheme__thumb"/>}
-      <span className="scheme__main"><b>{labelOf(item)} · {item.name}</b><small>{item.summary}</small></span>
-      <span className="scheme__meta">{item.id === confirmedId ? '客户已确认' : item.candidate ? <span className="tag tag--act">{item.candidate.stale ? '已过期' : '候选'}</span>
+      <span className="scheme__main"><b>{item.version ? '工作方案' : labelOf(item)} · {item.name}</b><small>{item.summary}</small></span>
+      <span className="scheme__meta">{item.id === confirmedId ? '客户已确认' : item.version ? <span className="tag tag--act">{item.version.stale ? '已过期' : `v${latestN}`}</span>
         : item.pendingReview || lead.status !== 'published' ? <span className="tag tag--act">待审</span> : `修订 ${item.revision}`}</span>
     </button></li>)}</ul>
-    <section className="sect" style={{ marginTop: 22 }}><h3 className="sect__title">{levelName}硬装<small>{scheme.candidate ? 'Agent 候选' : `方案 ${labelOf(scheme)}`} · 示意素材</small></h3>
+    <section className="sect" style={{ marginTop: 22 }}><h3 className="sect__title">{levelName}硬装<small>{scheme.version ? `工作方案 v${scheme.version.n}` : `方案 ${labelOf(scheme)}`} · 示意素材</small></h3>
       {here.length ? here.map(finish => <div key={finish.id} className="kv"><span>{finish.name}</span><b>{finishLine(scheme, finish)}</b></div>)
         : <p className="muted small">本层没有铺贴饰面</p>}</section>
     {soft && <section className="sect"><h3 className="sect__title">软装 · {soft.name}</h3><p className="muted small">{soft.line}</p>
       <div className="palette">{soft.palette.map(color => <i key={color} style={{ background: color }}/>)}</div>
       {scheme.softChoices.length > 1 && <p className="muted small" style={{ marginTop: 8 }}>客户可切换：{scheme.softChoices.map(c => c.name).join('、')}</p>}</section>}
     {scheme.issues.length > 0 && <section className="sect"><h3 className="sect__title">校验提示</h3>
-      {scheme.issues.map((issue, i) => <Note key={i} kind="hint" title={scheme.candidate ? '提示' : '排版'}>{issue.message}</Note>)}</section>}
+      {scheme.issues.map((issue, i) => <Note key={i} kind="hint" title={scheme.version ? '提示' : '排版'}>{issue.message}</Note>)}</section>}
   </>;
 }
 

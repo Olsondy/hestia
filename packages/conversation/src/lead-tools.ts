@@ -42,7 +42,9 @@ export const leadTools: ToolSet = Object.fromEntries((Object.keys(leadToolSchema
 
 type TilingGroup = SchemeDecision['tilings'][number];
 /** What the executor checks against: the space at the turn's revision and the enterprise's active catalogs. */
-export type LeadWorld = { state: Pick<SpatialState, 'fixedFacts' | 'currentLayout'>; stones: StoneSpec[]; styles: SoftStyle[]; requested: string[] };
+export type LeadWorld = { state: Pick<SpatialState, 'fixedFacts' | 'currentLayout'>; stones: StoneSpec[]; styles: SoftStyle[]; requested: string[];
+  /** K06-4: the draft the turn starts from (the base version or lead scheme), empty for a blank space. */
+  base?: LeadDraft };
 export type LeadDraft = { tilings: Map<string, TilingGroup>; softStyleId: string | null; softChoices: string[]; name: string | null; summary: string | null };
 export type ToolOutcome = { status: 'ok' | 'rejected'; output: Record<string, unknown> };
 
@@ -54,10 +56,12 @@ const stoneView = (stone: StoneSpec) => ({ id: stone.id, name: stone.name, surfa
   widthMm: [Math.round(stone.sizes.width.min * 1000), Math.round(stone.sizes.width.max * 1000)] });
 
 export const emptyDraft = (): LeadDraft => ({ tilings: new Map(), softStyleId: null, softChoices: [], name: null, summary: null });
+/** Whether the turn changed the scheme: a tiling or soft style call was accepted. */
+export const changedScheme = (calls: { name: string; status: string }[]) => calls.some(call => call.status === 'ok' && (call.name === 'set_tiling' || call.name === 'set_soft_style'));
 
-/** The draft after the saved, accepted tool calls, in order. Rejected calls never reach it. */
-export function foldDraft(calls: { name: string; status: string; input: unknown }[]): LeadDraft {
-  const draft = emptyDraft();
+/** The draft after the saved, accepted tool calls, in order, starting from the turn's base. Rejected calls never reach it. */
+export function foldDraft(calls: { name: string; status: string; input: unknown }[], base: LeadDraft = emptyDraft()): LeadDraft {
+  const draft: LeadDraft = { ...base, tilings: new Map(base.tilings), softChoices: [...base.softChoices] };
   for (const call of calls) {
     if (call.status !== 'ok') continue;
     if (call.name === 'set_tiling') {

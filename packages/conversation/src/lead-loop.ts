@@ -1,23 +1,24 @@
 import { streamText, type LanguageModel, type ModelMessage } from 'ai';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { DomainError, spatialStateSchema } from '../../contracts/src/project';
 import type { ConversationOutcome } from '../../contracts/src/tasks';
 import type { SchemeCandidateIssue } from '../../contracts/src/agent-schemes';
 import { db, pool, transaction } from '../../persistence/src/client';
-import { agentSteps, designTasks, finishRequests, projects } from '../../persistence/src/schema';
+import { agentSteps, designTasks, finishRequests, projects, schemeVersions } from '../../persistence/src/schema';
 import { canAccessProject } from '../../workspaces/src/access';
 import { appendEvent, taskRow } from '../../tasks/src/service';
 import { fenced, type TaskClaim } from '../../tasks/src/runner';
 import { settleCall } from '../../model-registry/src/grants';
 import { workspaceStones } from '../../finishes/src/catalog';
 import { workspaceSoftStyles } from '../../soft-styles/src/catalog';
-import { leadContext, proposeSchemeInTransaction } from '../../finish-requests/src/agent';
+import { leadContext } from '../../finish-requests/src/agent';
+import { basePrompt, groupsOf, loadBase, saveVersionInTransaction, type BaseDesign } from '../../finish-requests/src/versions';
 import { admittedConfigurations, type ModelConfiguration } from './configurations';
 import { recentTurns } from './thread';
 import { reserveQueued, workspaceConfiguration } from './quota';
 import { selectModelProfile } from './profile';
 import { MODEL_MAX_OUTPUT_TOKENS, MODEL_TIMEOUT_MS } from './model';
-import { draftDecision, executeLeadTool, foldDraft, LEAD_TOOL_CONTRACT_VERSION, leadTools, type LeadWorld } from './lead-tools';
+import { changedScheme, draftDecision, emptyDraft, executeLeadTool, foldDraft, LEAD_TOOL_CONTRACT_VERSION, leadTools, type LeadDraft, type LeadWorld } from './lead-tools';
 import { LEAD_INSTRUCTIONS_VERSION, leadInstructions, leadMessages, leadPrompt, type ModelOutput, type ToolCall } from './lead-context';
 export { LEAD_INSTRUCTIONS_VERSION, leadMessages, leadPrompt } from './lead-context';
 
@@ -96,8 +97,11 @@ export async function runLeadTurn(claim: TaskClaim, abort: AbortSignal, options:
   const row = await readTask(taskId), conversation = row.conversation!;
   const lead = await leadContext(pool, row.project_id);
   if (!lead || !row.conversation_id) throw new DomainError('NOT_LEAD', '这个项目不是企业线索的空间。');
-  const prompt = leadPrompt({ lead, baseScheme: null, recentTurns: await recentTurns(pool, row.conversation_id, row.turn!), userMessage: conversation.input.message });
-  const world = await leadWorld(row.project_id, row.expected_revision);
+  // K06-4: the turn starts from the version or lead scheme the member was looking at; the draft begins as that design.
+  const base = await transaction(client => loadBase(client, row.conversation_id!, conversation.base));
+  const world = { ...await leadWorld(row.project_id, row.expected_revision), base: draftOf(base), baseDesign: base };
+  const prompt = leadPrompt({ lead, baseScheme: basePrompt(base, world.state.fixedFacts, world.styles), recentTurns: await recentTurns(pool, row.conversation_id, row.turn!),
+    userMessage: conversation.input.message });
   let steps = await readSteps(taskId);
   // A result saved before an interruption may not have been settled yet; settlement is idempotent.
   for (const step of steps) if (step.kind === 'model' && step.modelCallId && step.status !== 'running')
@@ -121,7 +125,7 @@ export async function runLeadTurn(claim: TaskClaim, abort: AbortSignal, options:
       const pending = output.calls.find(call => !tools.some(tool => tool.modelSeq === last.seq && tool.toolCallId === call.toolCallId));
       if (pending) {
         if (tools.length >= limits.toolCalls) return finishLeadTurn(claim, world, steps, { stop: { code: 'TOOL_LIMIT', message: stops.TOOL_LIMIT(limits.toolCalls) } });
-        await runTool(claim, last.seq, steps.length + 1, pending, world, foldDraft(tools));
+        await runTool(claim, last.seq, steps.length + 1, pending, world, foldDraft(tools, world.base));
         steps = await readSteps(taskId); continue;
       }
     }
@@ -183,7 +187,7 @@ export async function runLeadTurn(claim: TaskClaim, abort: AbortSignal, options:
 }
 
 /** Run one tool call and save it with its result in the same transaction: a saved call never runs again. */
-async function runTool(claim: TaskClaim, modelSeq: number, seq: number, call: ToolCall, world: LeadWorld, draft: ReturnType<typeof foldDraft>) {
+async function runTool(claim: TaskClaim, modelSeq: number, seq: number, call: ToolCall, world: LeadWorld, draft: LeadDraft) {
   const started = performance.now(), result = executeLeadTool(call.toolName, call.input, world, draft);
   await transaction(async (client, tx) => {
     const task = await fenced(client, claim);
@@ -197,34 +201,47 @@ async function runTool(claim: TaskClaim, modelSeq: number, seq: number, call: To
   });
 }
 
+/** A base design as the loop's starting draft. */
+const draftOf = (base: BaseDesign | null): LeadDraft => base ? { tilings: new Map(groupsOf(base.design).map(group => [group.finishIds[0], group])),
+  softStyleId: base.softStyle?.styleId ?? null, softChoices: base.softChoices.map(choice => choice.styleId), name: null, summary: null } : emptyDraft();
+type TurnWorld = LeadWorld & { baseDesign: BaseDesign | null };
+
 /**
- * End the turn with what is saved: the draft becomes a candidate when it passes the check (the application checks
- * again here), the reply is the model's or, after a limit or failure, a plain account of where the turn stopped.
+ * End the turn with what is saved (K06-4, ADR-0021). The application decides whether the turn makes a version: the
+ * scheme was changed, the whole check passes (checked again here) and the result differs from the latest version.
+ * Otherwise the reply gets the application's conclusion — no change, still vN, or the same as vN.
  */
-async function finishLeadTurn(claim: TaskClaim, world: LeadWorld, steps: Step[], end: { reply?: string; stop?: Stop; failed?: boolean }) {
+async function finishLeadTurn(claim: TaskClaim, world: TurnWorld, steps: Step[], end: { reply?: string; stop?: Stop; failed?: boolean }) {
   await transaction(async (client, tx) => {
     const row = await fenced(client, claim), conversation = row.conversation!;
     const [project] = await tx.select({ revision: projects.revision }).from(projects)
       .where(and(eq(projects.id, row.project_id), canAccessProject(projects.id, row.actor_id))).for('update');
     if (!project || project.revision !== row.expected_revision) throw new DomainError('REVISION_CONFLICT', '项目已有新修订，本轮结果未保存；请重新发起。', 409);
-    const tools = steps.filter(step => step.kind === 'tool'), models = steps.filter(step => step.kind === 'model'), draft = foldDraft(tools);
-    const decision = draftDecision(draft, { name: `第 ${row.turn ?? 1} 轮方案`, summary: 'Agent 按本轮要求出的整体方案' });
-    let outcome: ConversationOutcome;
-    if (decision) {
-      const result = await proposeSchemeInTransaction(client, { projectId: row.project_id, actorId: row.actor_id, taskId: row.id,
-        operationId: conversation.operationId, baseRevision: row.expected_revision, decision });
+    const tools = steps.filter(step => step.kind === 'tool'), models = steps.filter(step => step.kind === 'model'), draft = foldDraft(tools, world.base);
+    const [latest] = await tx.select({ n: schemeVersions.n }).from(schemeVersions).where(eq(schemeVersions.conversationId, row.conversation_id!)).orderBy(desc(schemeVersions.n)).limit(1);
+    const still = latest ? `仍是 v${latest.n}` : world.baseDesign ? `仍是${world.baseDesign.label}` : '';
+    const unchanged = (why = '') => `${why}方案没有改变${still ? `，${still}` : ''}。`;
+    const decision = draftDecision(draft, { name: world.baseDesign?.name ?? `第 ${row.turn ?? 1} 轮方案`, summary: world.baseDesign?.summary ?? 'Agent 按本轮要求出的整体方案' });
+    let outcome: ConversationOutcome, conclusion: string | null = null;
+    if (changedScheme(tools) && decision) {
+      const result = await saveVersionInTransaction(client, { conversationId: row.conversation_id!, projectId: row.project_id, taskId: row.id, actorId: row.actor_id,
+        base: conversation.base ?? null, baseDesign: world.baseDesign, baseRevision: row.expected_revision, decision });
       await fenced(client, claim);
-      outcome = result.status === 'candidate'
-        ? { kind: 'scheme_candidate', message: '整体方案候选已生成并通过校验，正在出图；空间和已有方案都没有改变，采用后才会成为待审方案。', schemeCandidateId: result.candidateId, schemeIssues: result.issues }
-        : { kind: 'no_change', message: result.message, schemeIssues: result.issues };
-    } else if (draft.tilings.size || draft.softStyleId) {
-      const issue: SchemeCandidateIssue = draft.tilings.size ? { code: 'SOFT_STYLE_MISSING', severity: 'conflict', message: '草稿没有软装风格。' }
-        : { code: 'DRAFT_EMPTY', severity: 'conflict', message: '草稿没有铺贴。' };
-      outcome = { kind: 'no_change', message: `本轮草稿不完整，没有保存：${issue.message}`, schemeIssues: [issue] };
-    } else outcome = { kind: 'answer', message: '本轮已回复，空间未修改。' };
-    const saved = outcome.kind === 'scheme_candidate';
-    const failed = !!end.failed && !saved;
-    const reply = end.reply || (end.stop ? `${end.stop.message}${saved ? '已完成的铺贴和软装已整理成候选。' : draft.tilings.size ? '' : '这一轮没有形成可保存的方案。'}` : null);
+      if (result.status === 'version') outcome = { kind: 'scheme_version', message: `已生成 v${result.n}，正在出图；客户看不到，采用后才会成为待审方案。`,
+        version: { id: result.id, n: result.n }, schemeIssues: result.issues };
+      else if (result.status === 'same') outcome = { kind: 'no_change', message: conclusion = `结果和 ${result.label} 相同，没有生成新版本。` };
+      else outcome = { kind: 'no_change', message: conclusion = `${result.message}${unchanged()}`, schemeIssues: result.issues };
+    } else if (changedScheme(tools)) {
+      const issue: SchemeCandidateIssue = draft.tilings.size ? { code: 'SOFT_STYLE_MISSING', severity: 'conflict', message: '草稿没有软装风格' }
+        : { code: 'DRAFT_EMPTY', severity: 'conflict', message: '草稿没有铺贴' };
+      outcome = { kind: 'no_change', message: conclusion = unchanged(`草稿不完整（${issue.message}），`), schemeIssues: [issue] };
+    } else {
+      outcome = { kind: 'answer', message: '本轮已回复，空间未修改。' };
+      if (still) conclusion = unchanged();
+    }
+    const saved = outcome.kind === 'scheme_version', failed = !!end.failed && !saved;
+    const said = end.reply || (end.stop ? `${end.stop.message}${saved ? `已完成的改动已保存为 v${outcome.version!.n}。` : ''}` : '');
+    const reply = [said, conclusion].filter(Boolean).join('\n\n') || null;
     const known = (key: 'inputTokens' | 'outputTokens') => models.every(step => step[key] !== null) ? models.reduce((sum, step) => sum + (step[key] ?? 0), 0) : null;
     const usage = { inputTokens: known('inputTokens'), outputTokens: known('outputTokens') };
     const lastOutput = models.at(-1)?.output as ModelOutput | undefined;

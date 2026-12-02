@@ -4,7 +4,7 @@ import { sql } from 'drizzle-orm';
 import { floorplanImports } from './floorplan-imports';
 import { projects } from './projects';
 import { projectRenders } from './renders';
-import { designTasks } from './tasks';
+import { conversations, designTasks } from './tasks';
 import { workspaces } from './workspaces';
 
 export const finishRequests = pgTable("finish_requests", {
@@ -266,38 +266,48 @@ export const finishSchemeRevisions = pgTable("finish_scheme_revisions", {
 	check("finish_scheme_revisions_revision_check", sql`revision > 0`),
 ]);
 
+
 /**
- * K03 (ADR-0019): a whole-scheme candidate proposed by the enterprise Agent and checked by the application. It never
- * changes the space or the lead's schemes; a member adopts it into a pending scheme. One per conversation turn
- * (`operation_id`), so replays and recovery never create a second one.
+ * K06-4 (ADR-0021): the versions of a conversation's working scheme. A lead turn that changed the scheme, passed the
+ * whole check and differs from the latest version is saved as the next version (v1, v2, …) with its render; rows
+ * never change except for adoption. Adopting a version makes or updates a lead scheme pending review; the latest
+ * adopted version of a conversation names the scheme it adopts into.
  */
-export const schemeCandidates = pgTable("scheme_candidates", {
+export const schemeVersions = pgTable("scheme_versions", {
 	id: uuid().primaryKey().notNull(),
+	conversationId: uuid("conversation_id").notNull(),
 	requestId: uuid("request_id").notNull(),
 	projectId: uuid("project_id").notNull(),
+	/** The turn that made it; one version per turn. */
 	taskId: uuid("task_id").notNull(),
-	operationId: uuid("operation_id").notNull(),
+	n: integer().notNull(),
+	/** What the turn started from: `{ kind: 'version', n }`, `{ kind: 'scheme', schemeId, ordinal, revision }`, or null for a blank space. */
+	base: jsonb(),
 	baseRevision: integer("base_revision").notNull(),
 	name: text().notNull(),
 	summary: text().notNull(),
 	surfaceDesign: jsonb("surface_design").notNull(),
 	report: jsonb().notNull(),
-	softStyle: jsonb("soft_style"),
+	softStyle: jsonb("soft_style").notNull(),
 	softChoices: jsonb("soft_choices").default([]).notNull(),
+	/** Finishes and soft style that differ from the base. */
+	diff: jsonb().notNull(),
 	renderId: uuid("render_id"),
-	status: text().default('draft').notNull(),
 	adoptedSchemeId: uuid("adopted_scheme_id"),
 	adoptedBy: text("adopted_by"),
 	adoptedAt: timestamp("adopted_at", { withTimezone: true, mode: 'date' }),
 	createdBy: text("created_by").notNull(),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
 }, (table) => [
-	foreignKey({ columns: [table.requestId], foreignColumns: [finishRequests.id], name: "scheme_candidates_request_id_fkey" }).onDelete("cascade"),
-	foreignKey({ columns: [table.projectId], foreignColumns: [projects.id], name: "scheme_candidates_project_id_fkey" }).onDelete("cascade"),
-	foreignKey({ columns: [table.taskId], foreignColumns: [designTasks.id], name: "scheme_candidates_task_id_fkey" }).onDelete("cascade"),
-	foreignKey({ columns: [table.renderId], foreignColumns: [projectRenders.id], name: "scheme_candidates_render_id_fkey" }).onDelete("set null"),
-	foreignKey({ columns: [table.adoptedSchemeId], foreignColumns: [finishSchemes.id], name: "scheme_candidates_adopted_scheme_id_fkey" }).onDelete("set null"),
-	unique("scheme_candidates_task_operation_key").on(table.taskId, table.operationId),
-	index("scheme_candidates_request_idx").on(table.requestId, table.createdAt),
-	check("scheme_candidates_status_check", sql`status IN ('draft', 'adopted', 'discarded')`),
+	foreignKey({ columns: [table.conversationId], foreignColumns: [conversations.id], name: "scheme_versions_conversation_id_fkey" }).onDelete("cascade"),
+	foreignKey({ columns: [table.requestId], foreignColumns: [finishRequests.id], name: "scheme_versions_request_id_fkey" }).onDelete("cascade"),
+	foreignKey({ columns: [table.projectId], foreignColumns: [projects.id], name: "scheme_versions_project_id_fkey" }).onDelete("cascade"),
+	foreignKey({ columns: [table.taskId], foreignColumns: [designTasks.id], name: "scheme_versions_task_id_fkey" }).onDelete("cascade"),
+	foreignKey({ columns: [table.renderId], foreignColumns: [projectRenders.id], name: "scheme_versions_render_id_fkey" }).onDelete("set null"),
+	foreignKey({ columns: [table.adoptedSchemeId], foreignColumns: [finishSchemes.id], name: "scheme_versions_adopted_scheme_id_fkey" }).onDelete("set null"),
+	unique("scheme_versions_conversation_n_key").on(table.conversationId, table.n),
+	unique("scheme_versions_task_key").on(table.taskId),
+	index("scheme_versions_request_idx").on(table.requestId),
+	check("scheme_versions_n_check", sql`n > 0`),
+	check("scheme_versions_adopted_check", sql`(adopted_scheme_id IS NULL) = (adopted_at IS NULL)`),
 ]);

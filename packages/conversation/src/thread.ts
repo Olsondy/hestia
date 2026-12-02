@@ -2,7 +2,9 @@ import type { Pool, PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, lt, sql } from 'drizzle-orm';
 import { orm, type Database } from '../../persistence/src/client';
-import { conversations, designTasks, finishRequests } from '../../persistence/src/schema';
+import { conversations, designTasks, finishRequests, finishSchemes, schemeVersions } from '../../persistence/src/schema';
+import { DomainError } from '../../contracts/src/project';
+import type { VersionBase, VersionBaseInput } from '../../contracts/src/agent-schemes';
 import type { ConversationOutcome, TaskStatus } from '../../contracts/src/tasks';
 
 // K06-1 (ADR-0020): on a lead's space every member message is one turn (one design task) of the project's open
@@ -54,4 +56,24 @@ export async function recentTurns(client: Pool | PoolClient, conversationId: str
     return { turn: row.turn!, message: c.input.message, reply: c.response?.reply ?? c.outcome?.message ?? null,
       status: row.status as TaskStatus, outcome: c.outcome?.kind ?? null };
   });
+}
+
+/**
+ * K06-4 (ADR-0021): what a lead turn starts from — the version or lead scheme the member is looking at, by default the
+ * conversation's latest version, or the blank space before the first one.
+ */
+export async function turnBase(tx: Database, conversationId: string, projectId: string, input?: VersionBaseInput): Promise<VersionBase | null> {
+  if (input?.kind === 'scheme') {
+    const [scheme] = await tx.select({ ordinal: finishSchemes.ordinal, revision: finishSchemes.revision }).from(finishSchemes)
+      .innerJoin(finishRequests, eq(finishRequests.id, finishSchemes.requestId))
+      .where(and(eq(finishSchemes.id, input.schemeId), eq(finishRequests.projectId, projectId)));
+    if (!scheme) throw new DomainError('BASE_NOT_FOUND', '所选方案不属于这条线索。', 404);
+    return { kind: 'scheme', schemeId: input.schemeId, ordinal: scheme.ordinal, revision: scheme.revision };
+  }
+  const versions = await tx.select({ n: schemeVersions.n }).from(schemeVersions).where(eq(schemeVersions.conversationId, conversationId)).orderBy(desc(schemeVersions.n));
+  if (input?.kind === 'version') {
+    if (!versions.some(version => version.n === input.n)) throw new DomainError('BASE_NOT_FOUND', `这段对话没有 v${input.n}。`, 404);
+    return { kind: 'version', n: input.n };
+  }
+  return versions[0] ? { kind: 'version', n: versions[0].n } : null;
 }

@@ -13,7 +13,7 @@ import { designTasks, operations, projects, taskEvents } from '../../persistence
 import { enqueueTask } from './queue';
 import { initialBrief, archiveTurn } from '../../conversation/src/brief';
 import { initialExecution, retained, settleAttempt } from './budget';
-import { isLeadProject, nextTurn, openConversation } from '../../conversation/src/thread';
+import { isLeadProject, nextTurn, openConversation, turnBase } from '../../conversation/src/thread';
 
 export type StoredStep = TaskStep & { operationId: string };
 export type TaskRow = {
@@ -102,7 +102,8 @@ export async function createTask(principal: Principal, projectId: string, input:
         phase: 'accepted', outcome: null, modelUsage: { inputTokens: null, outputTokens: null }, operationId: randomUUID(),
         context: state, callStarted: false, response: null, brief: initialBrief(request.message), execution: initialExecution(),
         // ADR-0018: only an enabled, admitted model of this workspace can be picked; none picked means the workspace default.
-        selectedModel: request.modelId ? await resolveWorkspaceModel(project.workspaceId, request.modelId) : null };
+        selectedModel: request.modelId ? await resolveWorkspaceModel(project.workspaceId, request.modelId) : null,
+        ...(lead ? { base: await turnBase(tx, (thread as { conversationId: string }).conversationId, id, request.base) } : {}) };
     }
     await tx.insert(designTasks).values({ id: taskId, actorId: userId, projectId: id, requestId: request.operationId, requestHash: hash,
       protocol: request.protocol, status: 'queued', steps, expectedRevision: project.revision, conversation, usageLimit: 8, ...thread });

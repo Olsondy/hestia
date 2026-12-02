@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { SchemeCandidateIssue } from './agent-schemes';
+import { versionBaseSchema, type SchemeCandidateIssue, type VersionBase } from './agent-schemes';
 import { commandSchema } from './commands';
 import { idSchema } from './project';
 import type { LayoutPlan } from '../../layout-planner/src/contract';
@@ -18,16 +18,18 @@ export const createConversationTaskSchema = z.object({
   selectedObjectId: z.string().min(1).max(120).optional(), referenceFrame: z.literal('plan'),
   /** The member's pick among the workspace's enabled models (ADR-0018); omitted means the workspace default. */
   modelId: z.string().uuid().optional(),
+  /** K06-4: on a lead, the version or lead scheme the member is looking at; omitted means the latest version. */
+  base: versionBaseSchema.optional(),
 }).strict();
 export const createTaskSchema = z.discriminatedUnion('protocol', [createDeterministicTaskSchema, createConversationTaskSchema]);
 export type TaskStep = z.infer<typeof taskStepSchema>;
 /** Retained name for the T07 protocol UI. New clients use CreateConversationTask. */
 export type CreateTask = z.infer<typeof createDeterministicTaskSchema>;
 export type CreateConversationTask = z.infer<typeof createConversationTaskSchema>;
-export type ConversationOutcome = { kind: 'answer' | 'clarification' | 'applied' | 'no_change' | 'candidate' | 'scheme_candidate'; message: string;
+export type ConversationOutcome = { kind: 'answer' | 'clarification' | 'applied' | 'no_change' | 'candidate' | 'scheme_version'; message: string;
   operationId?: string; projectRevision?: number; objectId?: string; candidateId?: string; candidateRevision?: number; checkId?: string; planReport?: LayoutPlan;
-  /** K03: the whole-scheme candidate stored for a lead, or why a proposal was rejected. */
-  schemeCandidateId?: string; schemeIssues?: SchemeCandidateIssue[] };
+  /** K06-4: the working-scheme version this turn saved, or why the proposal was not saved. */
+  version?: { id: string; n: number }; schemeIssues?: SchemeCandidateIssue[] };
 export const conversationInputSchema = z.discriminatedUnion('kind', [
   z.object({ operationId: idSchema, expectedIntentVersion: z.number().int().positive(), expectedRevision: z.number().int().positive(),
     kind: z.literal('message'), message: z.string().trim().min(1).max(4000), questionId: idSchema.optional(),
@@ -60,6 +62,8 @@ export type ConversationState = {
   phase: 'accepted' | 'calling_model' | 'using_tools' | 'validating' | 'committing' | 'finished';
   outcome: ConversationOutcome | null;
   modelUsage: { inputTokens: number | null; outputTokens: number | null };
+  /** K06-4: what a lead turn starts from, resolved when the turn is created. */
+  base?: VersionBase | null;
   brief?: ConversationBrief;
   execution?: ExecutionBudget;
   retained?: { answerCount: number; requirementCount: number; candidateIds: string[] };

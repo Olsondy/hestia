@@ -24,8 +24,9 @@ async function locked(tx: Database, id: string) {
 /** Takes the conversion with a new generation and lease, or returns null when there is nothing left to do. */
 export async function claimImport(id: string): Promise<ImportClaim | null> {
   return transaction(async (_client, tx) => {
-    const row = await locked(tx, id);
-    if (!['queued', 'retry_wait', 'converting'].includes(row.status)) return null;
+    // A drawing deleted with its project leaves nothing to do: finish the job instead of retrying it.
+    const row = await locked(tx, id).catch((error: unknown) => { if (error instanceof DomainError && error.code === 'NOT_FOUND') return null; throw error; });
+    if (!row || !['queued', 'retry_wait', 'converting'].includes(row.status)) return null;
     if (row.status === 'converting' && row.leaseValid) throw new DomainError('IMPORT_BUSY', '该图纸正在转换。', 409);
     if (row.attempts >= MAX_IMPORT_ATTEMPTS) {
       await tx.update(floorplanImports).set({ status: 'failed', leaseUntil: null, error: { code: 'RETRY_LIMIT', message: '转换多次中断并达到重试上限，可由企业成员辅助转换或重新上传。' },

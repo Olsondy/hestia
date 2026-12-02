@@ -1,7 +1,7 @@
 // One line per job on the Worker's stdout: start, then the stored outcome (status, error code) and duration.
 // Runners record results only in the database, so without this a running Worker prints nothing after "ready".
 // Only IDs, status and error codes/messages are printed; never file names or drawing contents.
-export async function logged<T>(kind: string, id: string, work: () => Promise<T>, outcome: () => Promise<{ status: string; error?: unknown } | undefined>) {
+export async function logged<T>(kind: string, id: string, work: () => Promise<T>, outcome: () => Promise<{ status: string; error?: unknown; detail?: string } | undefined>) {
   const started = Date.now(), short = id.slice(0, 8);
   const time = () => new Date().toLocaleTimeString('zh-CN', { hour12: false });
   const seconds = () => `${((Date.now() - started) / 1000).toFixed(1)}s`;

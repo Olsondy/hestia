@@ -149,3 +149,8 @@ test('content digest mismatch fails closed and the label covers all uncalibrated
   for (const scale of ['missing', 'estimated', 'conflicted']) assert.match(artifactLabel({ kind: 'current', revision: 2 }, scale, false), /概念草稿 · 尺寸未校准/);
   assert.match(artifactLabel({ kind: 'candidate', revision: 3 }, 'synthetic', true), /合成示例/);
 });
+
+test('a queued render whose row was deleted (project removed) ends its job instead of retrying', async () => {
+  assert.equal(await claimRender(randomUUID()), null);
+  await runRender(randomUUID(), { store });
+});

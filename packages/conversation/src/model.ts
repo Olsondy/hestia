@@ -24,7 +24,7 @@ export const toolInputSchema = z.object({ reply: z.string().min(1).max(8000).ref
   brief: briefProposalSchema.optional() }).strict();
 export type ModelResponse = { decision: Decision | null; failure: string | null; text: string; finishReason: string | null;
   reply: string | null; streamedReply: string; firstReplyMs: number | null;
-  usage: ConversationState['modelUsage']; elapsedMs: number; providerStatus: number | null; networkDispatches?: number; brief?: BriefProposal };
+  usage: ConversationState['modelUsage']; elapsedMs: number; providerStatus: number | null; providerError?: string; networkDispatches?: number; brief?: BriefProposal };
 /** Defaults for injected test models; registry models use their service's timeout and the model's registered maximum output. */
 export const MODEL_TIMEOUT_MS = 20000;
 export const MODEL_MAX_OUTPUT_TOKENS = 1600;
@@ -95,9 +95,11 @@ export async function resolveConversation(options: { model: LanguageModel; input
   providerOptions?: Parameters<typeof streamText>[0]['providerOptions']; maxOutputTokens?: number }): Promise<ModelResponse> {
   const started = performance.now(); let text = '', streamedReply = '', firstReplyMs: number | null = null, finishReason: string | null = null, failure: string | null = null;
   let usage: ModelResponse['usage'] = { inputTokens: null, outputTokens: null };
-  let providerStatus: number | null = null;
+  let providerStatus: number | null = null, providerError: string | undefined;
+  // Kept for audit only (never shown to members): without it a mid-stream failure leaves no cause to diagnose.
   const recordStatus = (error: unknown) => {
     if (typeof error === 'object' && error !== null && 'statusCode' in error && typeof error.statusCode === 'number') providerStatus = error.statusCode;
+    providerError ??= (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).slice(0, 500);
   };
   const proposals: z.infer<typeof toolInputSchema>[] = [];
   const inputs = new Map<string, string>();
@@ -144,6 +146,6 @@ export async function resolveConversation(options: { model: LanguageModel; input
   } catch (error) { recordStatus(error); failure ??= options.signal.aborted ? 'MODEL_ABORTED' : 'MODEL_STREAM_ERROR'; }
   if (options.signal.aborted) failure = 'MODEL_ABORTED';
   return { decision: failure ? null : proposals[0].decision, reply: failure ? null : proposals[0].reply, streamedReply, firstReplyMs,
-    failure, text, finishReason, usage, elapsedMs: performance.now() - started, providerStatus,
+    failure, text, finishReason, usage, elapsedMs: performance.now() - started, providerStatus, ...(providerError ? { providerError } : {}),
     ...(!failure && proposals[0].brief ? { brief: proposals[0].brief } : {}) };
 }

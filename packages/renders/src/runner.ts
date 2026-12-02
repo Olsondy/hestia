@@ -21,6 +21,7 @@ async function locked(client: PoolClient, id: string) {
   const [row] = await orm(client).select().from(projectRenders).where(eq(projectRenders.id, id)).for('update');
   if (!row) throw new DomainError('NOT_FOUND', '静态成果不存在。', 404); return row as RenderRow;
 }
+const gone = (error: unknown) => { if (error instanceof DomainError && error.code === 'NOT_FOUND') return null; throw error; };
 /** Read after the row lock: the lease is judged at lock time, not before a lock wait. */
 async function leaseValid(client: PoolClient, id: string) {
   const [{ valid }] = await orm(client).select({ valid: sql<boolean | null>`${projectRenders.leaseUntil}>clock_timestamp()` }).from(projectRenders).where(eq(projectRenders.id, id));
@@ -34,8 +35,9 @@ async function fence(client: PoolClient, claim: RenderClaim) {
 }
 export async function claimRender(id: string): Promise<RenderClaim | null> {
   return transaction(async (client, tx) => {
-    const row = await locked(client, id);
-    if (['completed', 'failed'].includes(row.status)) return null;
+    // A render deleted with its project leaves nothing to do: finish the job instead of retrying it.
+    const row = await locked(client, id).catch(gone);
+    if (!row || ['completed', 'failed'].includes(row.status)) return null;
     const valid = await leaseValid(client, id);
     if (row.status === 'running' && valid) throw new DomainError('RENDER_BUSY', '此成果正在生成。', 409);
     if (row.attempts >= 3) {

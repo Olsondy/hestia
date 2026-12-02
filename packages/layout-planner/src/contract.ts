@@ -7,7 +7,9 @@ export const planDecisionSchema = z.object({
   kind: z.literal('propose_layout'), roomId: z.string().min(1).max(120),
   sourceInputIds: z.array(z.string().uuid()).min(1).max(8),
   requirementIds: z.array(z.string().uuid()).max(80),
-  functions: z.tuple([z.literal('hosting'), z.literal('work')]),
+  // Exactly ['hosting', 'work']. Not z.tuple: its JSON Schema (`items` as an array) is rejected by DeepSeek's tool-schema check.
+  functions: z.array(z.enum(['hosting', 'work'])).length(2)
+    .refine(([first, second]) => first === 'hosting' && second === 'work', 'functions must be ["hosting", "work"]'),
 }).strict();
 export type PlanDecision = z.infer<typeof planDecisionSchema>;
 export const PLANNER_VERSION = 'single-room-layout-2';

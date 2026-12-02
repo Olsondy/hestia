@@ -142,3 +142,8 @@ test('other formats wait for assisted conversion; member HouseSpecs are validate
   await assert.rejects(getFloorplanImport(stranger, space.id, assisted.id), { code: 'NOT_FOUND' });
   await assert.rejects(importHouseSpec(stranger, space.id, assisted.id, { operationId: op(), expectedRevision: accepted.revision, houseSpec: villa }), { code: 'NOT_FOUND' });
 });
+
+test('a queued conversion whose drawing was deleted (project removed) ends its job instead of retrying', async () => {
+  assert.equal(await claimImport(randomUUID()), null);
+  await runImport(randomUUID(), { store });
+});

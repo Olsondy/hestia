@@ -72,6 +72,44 @@ export const designTasks = pgTable("design_tasks", {
 	check("design_tasks_usage_used_check", sql`usage_used >= 0`),
 ]);
 
+/**
+ * K06-2 (ADR-0020): call records of a lead turn, one row per model call and per tool call, in order. The loop resumes
+ * from the last saved row, so a model call is never repeated and a tool is never executed twice. Raw content is for
+ * platform support only (AM06); members see the design process.
+ */
+export const agentSteps = pgTable("agent_steps", {
+	id: uuid().defaultRandom().primaryKey().notNull(),
+	taskId: uuid("task_id").notNull(),
+	projectId: uuid("project_id").notNull(),
+	seq: integer().notNull(),
+	kind: text().$type<'model' | 'tool'>().notNull(),
+	/** The model id for a model call, the tool name for a tool call. */
+	name: text().notNull(),
+	/** Tool calls: the model call they came from and the provider's call id. */
+	modelSeq: integer("model_seq"),
+	toolCallId: text("tool_call_id"),
+	status: text().$type<'running' | 'ok' | 'rejected' | 'failed' | 'unknown'>().notNull(),
+	/** Model calls: the complete messages sent. Tool calls: the arguments. */
+	input: jsonb().notNull(),
+	output: jsonb(),
+	/** Model calls: configuration, instructions and tool contract versions. */
+	versions: jsonb(),
+	inputTokens: integer("input_tokens"),
+	outputTokens: integer("output_tokens"),
+	/** The quota reservation (model_calls) settled for this call. */
+	modelCallId: uuid("model_call_id"),
+	elapsedMs: integer("elapsed_ms"),
+	startedAt: timestamp("started_at", { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
+	finishedAt: timestamp("finished_at", { withTimezone: true, mode: 'date' }),
+}, (table) => [
+	foreignKey({ columns: [table.taskId], foreignColumns: [designTasks.id], name: "agent_steps_task_id_fkey" }).onDelete("cascade"),
+	foreignKey({ columns: [table.projectId], foreignColumns: [projects.id], name: "agent_steps_project_id_fkey" }).onDelete("cascade"),
+	uniqueIndex("agent_steps_task_seq").on(table.taskId, table.seq),
+	check("agent_steps_kind_check", sql`kind = ANY (ARRAY['model'::text, 'tool'::text])`),
+	check("agent_steps_status_check", sql`status = ANY (ARRAY['running'::text, 'ok'::text, 'rejected'::text, 'failed'::text, 'unknown'::text])`),
+	check("agent_steps_tool_check", sql`(kind = 'tool') = (tool_call_id IS NOT NULL AND model_seq IS NOT NULL)`),
+]);
+
 export const taskEvents = pgTable("task_events", {
 	taskId: uuid("task_id").notNull(),
 	seq: integer().notNull(),

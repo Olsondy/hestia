@@ -1,0 +1,148 @@
+import { tool, type ToolSet } from 'ai';
+import { z } from 'zod';
+import type { StoneSpec } from '../../contracts/src/finishes';
+import type { SpatialState } from '../../contracts/src/project';
+import type { SoftStyle } from '../../contracts/src/soft-styles';
+import { schemeTilingProposalSchema, type SchemeCandidateIssue, type SchemeDecision } from '../../contracts/src/agent-schemes';
+import { designOf, layoutIssues, resolveScheme, resolveTilings } from '../../finish-requests/src/scheme-check';
+
+// K06-2 (ADR-0020, ADR-0019): the enterprise tool set of a lead turn. The model proposes through these tools; the
+// application validates each call against the space and the enterprise's active catalogs. A rejected call changes
+// nothing and its reasons go back to the model. Tiling and soft style write only to this turn's draft, which is
+// folded from the saved tool calls; the draft becomes a candidate when the turn ends.
+
+export const LEAD_TOOL_CONTRACT_VERSION = 'enterprise-tools-1';
+
+const catalogId = z.string().min(1).max(120), reason = z.string().trim().min(1).max(200);
+export const leadToolSchemas = {
+  understand: z.object({ summary: z.string().trim().min(1).max(300), requirements: z.array(z.string().trim().min(1).max(120)).max(12),
+    /** The finishes this turn is about; must belong to the space. */
+    finishIds: z.array(catalogId).max(60).optional() }).strict(),
+  search_stones: z.object({ query: z.string().trim().max(40).optional(), surface: z.enum(['polished', 'honed']).optional(),
+    /** Only stones that can be supplied in this piece size. */
+    sizeMm: z.object({ lengthMm: z.number().int().min(50).max(4000), widthMm: z.number().int().min(50).max(4000) }).strict().optional() }).strict(),
+  choose_stones: z.object({ chosen: z.array(z.object({ stoneId: catalogId, reason }).strict()).min(1).max(8),
+    rejected: z.array(z.object({ name: z.string().trim().min(1).max(60), reason }).strict()).max(8) }).strict(),
+  set_tiling: schemeTilingProposalSchema,
+  set_soft_style: z.object({ softStyleId: catalogId, softChoices: z.array(catalogId).max(3).optional() }).strict(),
+  check_scheme: z.object({ name: z.string().trim().min(1).max(20), summary: z.string().trim().min(1).max(120) }).strict(),
+};
+export type LeadToolName = keyof typeof leadToolSchemas;
+const descriptions: Record<LeadToolName, string> = {
+  understand: '先用一两句话复述这轮要求，列出要点和涉及的饰面（finishIds）。没有副作用。',
+  search_stones: '在本企业在用石材里按关键词（颜色、品类、名称）、表面和规格查找；没有匹配时返回全部在用石材供替代。',
+  choose_stones: '说明选用哪些石材（stoneId 与理由）、不选哪些（名称与理由，可含目录外的石材）。',
+  set_tiling: '给一组饰面设定铺贴：石材、规格（毫米）、铺法，地面可加波打线。写入本轮草稿；同一饰面再次设定会覆盖。',
+  set_soft_style: '设定本套方案的软装风格，可附客户可切换的其他风格（合计不超过 3 套）。写入本轮草稿。',
+  check_scheme: '给草稿起名并整体校验（石材目录、规格、排版、软装能否放下）。返回冲突与提示。',
+};
+/** Declarations only (no execute): the loop runs each call itself and saves it as a call record. */
+export const leadTools: ToolSet = Object.fromEntries((Object.keys(leadToolSchemas) as LeadToolName[])
+  .map(name => [name, tool({ description: descriptions[name], inputSchema: leadToolSchemas[name] as z.ZodType<Record<string, unknown>> })]));
+
+type TilingGroup = SchemeDecision['tilings'][number];
+/** What the executor checks against: the space at the turn's revision and the enterprise's active catalogs. */
+export type LeadWorld = { state: Pick<SpatialState, 'fixedFacts' | 'currentLayout'>; stones: StoneSpec[]; styles: SoftStyle[]; requested: string[] };
+export type LeadDraft = { tilings: Map<string, TilingGroup>; softStyleId: string | null; softChoices: string[]; name: string | null; summary: string | null };
+export type ToolOutcome = { status: 'ok' | 'rejected'; output: Record<string, unknown> };
+
+const rejected = (error: string, issues?: SchemeCandidateIssue[]): ToolOutcome => ({ status: 'rejected', output: { ok: false, error, ...(issues ? { issues } : {}) } });
+const conflictsOf = (issues: SchemeCandidateIssue[]) => issues.filter(issue => issue.severity === 'conflict');
+const hintsOf = (issues: SchemeCandidateIssue[]) => issues.filter(issue => issue.severity === 'hint').map(issue => issue.message);
+const stoneView = (stone: StoneSpec) => ({ id: stone.id, name: stone.name, surface: stone.surface,
+  lengthMm: [Math.round(stone.sizes.length.min * 1000), Math.round(stone.sizes.length.max * 1000)],
+  widthMm: [Math.round(stone.sizes.width.min * 1000), Math.round(stone.sizes.width.max * 1000)] });
+
+export const emptyDraft = (): LeadDraft => ({ tilings: new Map(), softStyleId: null, softChoices: [], name: null, summary: null });
+
+/** The draft after the saved, accepted tool calls, in order. Rejected calls never reach it. */
+export function foldDraft(calls: { name: string; status: string; input: unknown }[]): LeadDraft {
+  const draft = emptyDraft();
+  for (const call of calls) {
+    if (call.status !== 'ok') continue;
+    if (call.name === 'set_tiling') {
+      const group = leadToolSchemas.set_tiling.parse(call.input);
+      for (const finishId of group.finishIds) draft.tilings.set(finishId, { ...group, finishIds: [finishId] });
+    } else if (call.name === 'set_soft_style') {
+      const value = leadToolSchemas.set_soft_style.parse(call.input);
+      draft.softStyleId = value.softStyleId; draft.softChoices = value.softChoices ?? [];
+    } else if (call.name === 'check_scheme') {
+      const value = leadToolSchemas.check_scheme.parse(call.input);
+      draft.name = value.name; draft.summary = value.summary;
+    }
+  }
+  return draft;
+}
+
+/** The draft as one whole-scheme proposal; finishes sharing stone, size, pattern and border form one group. */
+export function draftDecision(draft: LeadDraft, fallback: { name: string; summary: string }): SchemeDecision | null {
+  if (!draft.tilings.size || !draft.softStyleId) return null;
+  const groups = new Map<string, TilingGroup>();
+  for (const [finishId, group] of draft.tilings) {
+    const { finishIds: _ignored, ...rest } = group, key = JSON.stringify(rest);
+    const found = groups.get(key);
+    groups.set(key, found ? { ...found, finishIds: [...found.finishIds, finishId] } : { ...rest, finishIds: [finishId] });
+  }
+  return { kind: 'propose_scheme', name: draft.name ?? fallback.name, summary: draft.summary ?? fallback.summary, tilings: [...groups.values()],
+    softStyleId: draft.softStyleId, softChoices: draft.softChoices };
+}
+
+/** Runs one tool call against the world and the current draft. Pure: the caller saves the outcome as a call record. */
+export function executeLeadTool(name: string, input: unknown, world: LeadWorld, draft: LeadDraft): ToolOutcome {
+  if (!(name in leadToolSchemas)) return rejected(`没有工具「${name}」。可用：${Object.keys(leadToolSchemas).join('、')}。`);
+  const parsed = leadToolSchemas[name as LeadToolName].safeParse(input);
+  if (!parsed.success) return rejected(`参数不合法：${parsed.error.issues.slice(0, 5).map(issue => `${issue.path.join('.') || '参数'} ${issue.message}`).join('；')}`);
+  const facts = world.state.fixedFacts;
+  switch (name as LeadToolName) {
+    case 'understand': {
+      const value = parsed.data as z.infer<typeof leadToolSchemas.understand>;
+      const foreign = (value.finishIds ?? []).filter(id => !facts.finishes?.some(finish => finish.id === id));
+      if (foreign.length) return rejected('理解里提到的饰面必须属于这个空间。', foreign.map(id => ({ code: 'FINISH_NOT_IN_SPACE', severity: 'conflict', message: `饰面「${id}」不属于这个空间。` })));
+      return { status: 'ok', output: { ok: true } };
+    }
+    case 'search_stones': {
+      const { query, surface, sizeMm } = parsed.data as z.infer<typeof leadToolSchemas.search_stones>;
+      const within = (mm: number, range: StoneSpec['sizes']['length']) => mm / 1000 >= range.min - 1e-9 && mm / 1000 <= range.max + 1e-9;
+      const fits = (stone: StoneSpec) => !sizeMm || within(Math.max(sizeMm.lengthMm, sizeMm.widthMm), stone.sizes.length) && within(Math.min(sizeMm.lengthMm, sizeMm.widthMm), stone.sizes.width);
+      const pool = world.stones.filter(stone => (!surface || stone.surface === surface) && fits(stone));
+      const words = (query ?? '').split(/[\s,，、]+/u).filter(Boolean);
+      const matches = words.length ? pool.filter(stone => words.some(word => stone.name.includes(word))) : pool;
+      return { status: 'ok', output: matches.length
+        ? { ok: true, exact: true, stones: matches.slice(0, 40).map(stoneView) }
+        : { ok: true, exact: false, note: `在用石材里没有「${query}」，以下是全部在用石材，可从中选替代。`, stones: pool.slice(0, 40).map(stoneView) } };
+    }
+    case 'choose_stones': {
+      const value = parsed.data as z.infer<typeof leadToolSchemas.choose_stones>;
+      const unknown = value.chosen.filter(item => !world.stones.some(stone => stone.id === item.stoneId));
+      if (unknown.length) return rejected('选用的石材必须来自在用目录，请先查石材。', unknown.map(item => ({ code: 'STONE_NOT_IN_CATALOG', severity: 'conflict',
+        message: `石材「${item.stoneId}」不在本企业在用的石材目录里。` })));
+      return { status: 'ok', output: { ok: true, chosen: value.chosen.map(item => world.stones.find(stone => stone.id === item.stoneId)!.name) } };
+    }
+    case 'set_tiling': {
+      const group = parsed.data as TilingGroup;
+      const resolved = resolveTilings(world.state, [group], world.stones);
+      const conflicts = conflictsOf(resolved.issues);
+      if (conflicts.length) return rejected('这组铺贴没有写入草稿。', conflicts);
+      const issues = layoutIssues(facts, designOf(resolved.tilings, world.stones), world.stones);
+      if (conflictsOf(issues).length) return rejected('这组铺贴没有写入草稿。', conflictsOf(issues));
+      return { status: 'ok', output: { ok: true, applied: group.finishIds.map(id => facts.finishes?.find(finish => finish.id === id)?.name ?? id), hints: hintsOf(issues) } };
+    }
+    case 'set_soft_style': {
+      const value = parsed.data as z.infer<typeof leadToolSchemas.set_soft_style>;
+      const missing = [value.softStyleId, ...value.softChoices ?? []].filter(id => !world.styles.some(style => style.id === id));
+      if (missing.length) return rejected('软装风格必须来自本企业在用的软装风格。', missing.map(id => ({ code: 'SOFT_STYLE_NOT_IN_CATALOG', severity: 'conflict',
+        message: `软装风格「${id}」不在本企业在用的软装风格里。` })));
+      if (new Set([value.softStyleId, ...value.softChoices ?? []]).size > 3) return rejected('可切换的软装风格合计不超过 3 套。');
+      return { status: 'ok', output: { ok: true, softStyle: world.styles.find(style => style.id === value.softStyleId)!.name } };
+    }
+    case 'check_scheme': {
+      const value = parsed.data as z.infer<typeof leadToolSchemas.check_scheme>;
+      const decision = draftDecision({ ...draft, name: value.name, summary: value.summary }, value);
+      if (!decision) return rejected(!draft.tilings.size ? '草稿里还没有铺贴，先用 set_tiling。' : '草稿还没有软装风格，先用 set_soft_style。');
+      const result = resolveScheme(world.state, decision, world.stones, world.styles, world.requested);
+      const conflicts = conflictsOf(result.issues);
+      if (conflicts.length || !('design' in result)) return rejected('整体校验没有通过。', conflicts);
+      return { status: 'ok', output: { ok: true, hints: hintsOf(result.issues) } };
+    }
+  }
+}

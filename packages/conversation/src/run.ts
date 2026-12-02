@@ -13,29 +13,13 @@ import { resolveConversation, promptOf, MODEL_MAX_OUTPUT_TOKENS, MODEL_TIMEOUT_M
 import { exactLocalCommand } from './intent';
 import { applyBriefProposal } from './brief';
 import { recentTurns } from './thread';
+import { runLeadTurn, type LeadRunOptions } from './lead-loop';
 import { randomUUID } from 'node:crypto';
 import { execution, hasRetainedWork, reserveAttempt, settleAttempt } from '../../tasks/src/budget';
-import { admittedConfigurations, registryConfiguration, type ModelConfiguration } from './configurations';
-import { reserveCall, settleCall } from '../../model-registry/src/grants';
-import { setTimeout as delay } from 'node:timers/promises';
+import { admittedConfigurations, type ModelConfiguration } from './configurations';
+import { settleCall } from '../../model-registry/src/grants';
+import { reserveQueued, workspaceConfiguration } from './quota';
 
-// Quota (ADR-0018): every registry call reserves before it is sent and settles after. A busy enterprise or service
-// queues here for a bounded time; settlement is idempotent, so replays and recovery settle the same reservation once.
-async function workspaceConfiguration(row: TaskRow) {
-  const [project] = await db.select({ workspaceId: projects.workspaceId }).from(projects).where(eq(projects.id, row.project_id));
-  return registryConfiguration(project.workspaceId, row.conversation!.selectedModel ?? null);
-}
-async function reserveQueued(input: Parameters<typeof reserveCall>[0]) {
-  for (let waited = 0; ; waited += 2000) {
-    try { return await reserveCall(input); }
-    catch (error) {
-      const busy = error instanceof DomainError && (error.code === 'ENTERPRISE_BUSY' || error.code === 'SERVICE_BUSY');
-      if (!busy) throw error;
-      if (waited >= 120_000) throw new DomainError('MODEL_QUEUE_TIMEOUT', '排队时间过长，本轮没有调用模型；已有成果保留，请稍后再试。', 429);
-      await delay(2000);
-    }
-  }
-}
 async function settlePending(row: TaskRow, outcome: string) {
   const callId = row.conversation!.modelCallId;
   if (!callId) return;
@@ -55,6 +39,9 @@ export type ConversationRunOptions = {
   afterResponsePersisted?: () => Promise<void>;
   beforeCommit?: () => Promise<void>;
   intentVersion?: number;
+  /** K06-2 lead turns: limit overrides and a crash point, for tests only. */
+  leadLimits?: LeadRunOptions['limits'];
+  afterModelPersisted?: LeadRunOptions['afterModelPersisted'];
 };
 async function saveConversation(tx: Database, row: TaskRow) {
   await tx.update(designTasks).set({ conversation: row.conversation }).where(eq(designTasks.id, row.id));
@@ -200,6 +187,12 @@ export async function runConversationTask(taskId: string, options: ConversationR
     heartbeatWork = heartbeat(claim).catch(() => abort.abort()).finally(() => { heartbeatWork = null; });
   }, 4000);
   try {
+    // K06-2: a lead conversation's turn is a bounded multi-step tool loop; personal projects keep one call per turn.
+    if ((await readTask(taskId)).conversation_id) {
+      await runLeadTurn(claim, abort.signal, { model: options.model, configurations: options.configurations, limits: options.leadLimits,
+        afterModelPersisted: options.afterModelPersisted });
+      return;
+    }
     // At most initial + one known-rejection retry + one admitted fallback per intent.
     for (let cycle = 0; cycle < 4; cycle++) {
     let row = await readTask(taskId);
@@ -308,7 +301,7 @@ export async function runConversationTask(taskId: string, options: ConversationR
     }
     throw new DomainError('MODEL_RETRY_LIMIT', '本轮执行达到有限重试上限，已有成果保留。');
   } catch (error) {
-    if (options.afterResponsePersisted && !(error instanceof DomainError)) throw error;
+    if ((options.afterResponsePersisted || options.afterModelPersisted) && !(error instanceof DomainError)) throw error;
     const domain = error instanceof DomainError ? error : null;
     if (domain?.code === 'TASK_FENCE_LOST') await preserveRetryOnLostFence(claim, error);
     else {

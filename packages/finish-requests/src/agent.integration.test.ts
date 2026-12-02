@@ -1,6 +1,5 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer, type Server } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { PgBoss } from 'pg-boss';
 import { pool, transaction } from '../../persistence/src/client';
@@ -15,22 +14,20 @@ import { initializeRenderQueue } from '../../renders/src/queue';
 import { initializeQueue } from '../../tasks/src/queue';
 import { createTask, getTask } from '../../tasks/src/service';
 import { runTask } from '../../tasks/src/runner';
-import { toolChunks } from '../../model-validation/src/protocol-fixture';
+import { promptOf, scriptedModel, type ScriptedModel } from '../../conversation/src/lead-fixture';
 import { createService, enableModel, updateModel } from '../../model-registry/src/service';
 import { updateEnterprise } from '../../model-registry/src/grants';
 import { createMemberRequest, lockedRequest, view } from './service';
 import { adoptSchemeCandidate, discardSchemeCandidate, listSchemeCandidates, proposeSchemeInTransaction, publishScheme, readCandidateScene } from './agent';
 import type { SchemeDecision } from '../../contracts/src/agent-schemes';
 
-// K03 (ADR-0019): the enterprise Agent on a lead's space. Real PostgreSQL, the real task runner and a local fake Chat
-// Completions service (adapter-level only; no real model). Renders are queued, not executed.
+// K03 (ADR-0019): the enterprise Agent on a lead's space. Real PostgreSQL, the real task runner and a scripted local fake
+// Chat Completions service (adapter-level only; no real model) driving K06-2's tool loop. Renders are queued, not executed.
 const run = randomUUID().slice(0, 8), slug = `k03-${run}`, adminEmail = `k03-admin-${run}@example.test`, password = 'synthetic-k03-password-482!';
 const schema = `k03_${randomUUID().replaceAll('-', '')}`, saved = process.env.HESTIA_SECRET_KEY;
 const actor = { userId: null as unknown as string, email: `k03-actor-${run}@example.test` }, outsider = { userId: `k03-outsider-${randomUUID()}` };
 const requested = ['finish-f1-living-floor', 'finish-f1-tv-wall', 'finish-f1-stair'];
-let producer: PgBoss, server: Server, serviceId = '', workspaceId = '', member = { userId: '' }, lead = { id: '', projectId: '' };
-let reply: { reply: string; decision: unknown } = { reply: '', decision: null };
-const prompts: string[] = [];
+let producer: PgBoss, fake: ScriptedModel, serviceId = '', workspaceId = '', member = { userId: '' }, lead = { id: '', projectId: '' };
 const valid: SchemeDecision = { kind: 'propose_scheme', name: '暖白大气', summary: '白色大理石大板直铺、深色波打线，原木风软装',
   tilings: [
     { finishIds: ['finish-f1-living-floor'], stoneId: 'demo-white-marble', tile: { lengthMm: 1200, widthMm: 1200 }, pattern: 'straight', border: { stoneId: 'demo-dark-gold', widthMm: 180 } },
@@ -40,8 +37,12 @@ const valid: SchemeDecision = { kind: 'propose_scheme', name: '暖白大气', su
 const revision = async () => (await pool.query('SELECT revision FROM projects WHERE id=$1', [lead.projectId])).rows[0].revision as number;
 const input = async () => ({ protocol: 'conversation-v1', operationId: randomUUID(), expectedRevision: await revision(), message: '客厅大气一点，出一套整体方案', referenceFrame: 'plan' });
 const candidates = async () => (await pool.query('SELECT id, task_id, status FROM scheme_candidates WHERE request_id=$1 ORDER BY created_at', [lead.id])).rows;
-async function turn(decision: unknown) {
-  reply = { reply: '按要求出了一套整体方案，等应用校验。', decision };
+/** The model reads the catalog, sets each tiling and the soft style, checks, then answers (K06-2 tools). */
+async function turn(decision: SchemeDecision) {
+  fake.script.splice(0, fake.script.length, { tools: [{ name: 'search_stones', args: {} }] },
+    { tools: [...decision.tilings.map(group => ({ name: 'set_tiling', args: group })), { name: 'set_soft_style', args: { softStyleId: decision.softStyleId, softChoices: decision.softChoices } },
+      { name: 'check_scheme', args: { name: decision.name, summary: decision.summary } }] },
+    { text: '按要求出了一套整体方案，等应用校验。' });
   const task = await createTask(member, lead.projectId, await input(), producer);
   await runTask(task.id);
   return getTask(member, lead.projectId, task.id);
@@ -52,15 +53,8 @@ before(async () => {
   process.env.HESTIA_SECRET_KEY ||= randomBytes(32).toString('base64');
   producer = await initializeQueue(schema);
   await initializeRenderQueue();
-  server = createServer(async (req, res) => {
-    const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
-    const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
-    prompts.push(body.messages?.find((m: { role: string }) => m.role === 'user')?.content ?? '');
-    res.writeHead(200, { 'content-type': 'text/event-stream' });
-    res.end(toolChunks(reply, 'resolve_turn').map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n');
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`;
+  fake = await scriptedModel();
+  const base = fake.base;
   const invitation = await createInvitation(adminEmail);
   await acceptInvitation(invitation.token, '合成企业成员', password);
   member = { userId: (await pool.query('SELECT id FROM hestia_auth_user WHERE email=$1', [adminEmail])).rows[0].id };
@@ -78,7 +72,7 @@ before(async () => {
 });
 after(async () => {
   if (saved === undefined) delete process.env.HESTIA_SECRET_KEY; else process.env.HESTIA_SECRET_KEY = saved;
-  await new Promise<void>(resolve => server.close(() => resolve()));
+  await fake.close();
   try {
     await deleteWorkspace(slug, slug);
     await pool.query('DELETE FROM models WHERE service_id=$1', [serviceId]); await pool.query('DELETE FROM model_services WHERE id=$1', [serviceId]);
@@ -97,11 +91,12 @@ test('a valid proposal becomes a checked candidate with a queued render; the spa
   assert.equal(task.status, 'completed', JSON.stringify(task.error ?? task.conversation?.outcome));
   const outcome = task.conversation!.outcome!;
   assert.equal(outcome.kind, 'scheme_candidate');
-  // The model saw the enterprise catalogs and the lead's finishes, never prices.
-  const prompt = JSON.parse(prompts.at(-1)!);
-  assert.deepEqual(prompt.enterprise.stones.map((s: { id: string }) => s.id).sort(), demoStones.map(s => s.id).sort());
-  assert.ok(prompt.enterprise.finishes.some((f: { id: string; requested: boolean }) => f.id === 'finish-f1-living-floor' && f.requested));
-  assert.ok(!/price|单价/.test(prompts.at(-1)!));
+  // The model saw the lead's finishes and, through search_stones, the enterprise catalog; never prices.
+  const [, second] = fake.requests.slice(-3), prompt = promptOf(second);
+  assert.ok(prompt.lead.finishes.some((f: { id: string; requested: boolean }) => f.id === 'finish-f1-living-floor' && f.requested));
+  const searched = JSON.stringify(second.messages.filter(m => m.role === 'tool'));
+  assert.ok(demoStones.every(stone => searched.includes(stone.id)));
+  assert.ok(!/price|单价/.test(JSON.stringify(second.messages)));
   const [listed] = await listSchemeCandidates(member, workspaceId, lead.id);
   assert.deepEqual([listed.id, listed.status, listed.stale, listed.softStyle?.id, listed.softChoices.map(c => c.id)],
     [outcome.schemeCandidateId, 'draft', false, demoSoftStyles[0].id, [demoSoftStyles[0].id, demoSoftStyles[1].id]]);
@@ -119,12 +114,14 @@ test('a valid proposal becomes a checked candidate with a queued render; the spa
 
 test('proposals outside the catalogs or the layout rules are refused with reasons and store nothing', async () => {
   const count = (await candidates()).length;
+  const refused = async (taskId: string) => (await pool.query("SELECT output FROM agent_steps WHERE task_id=$1 AND name='set_tiling' AND status='rejected'", [taskId]))
+    .rows.flatMap(row => row.output.issues.map((issue: { code: string }) => issue.code));
   const foreign = await turn({ ...valid, tilings: [{ ...valid.tilings[0], stoneId: 'another-enterprise-stone' }] });
+  assert.deepEqual(await refused(foreign.id), ['STONE_NOT_IN_CATALOG']);
   assert.equal(foreign.conversation!.outcome!.kind, 'no_change');
-  assert.ok(foreign.conversation!.outcome!.schemeIssues!.some(i => i.code === 'STONE_NOT_IN_CATALOG'));
-  assert.match(foreign.conversation!.outcome!.message, /没有通过校验/);
+  assert.match(foreign.conversation!.outcome!.message, /没有保存/);
   const oversize = await turn({ ...valid, tilings: [{ ...valid.tilings[1], tile: { lengthMm: 4000, widthMm: 4000 } }] });
-  assert.ok(oversize.conversation!.outcome!.schemeIssues!.some(i => i.code === 'TILE_SIZE_OUT_OF_RANGE'), JSON.stringify(oversize.conversation!.outcome));
+  assert.ok((await refused(oversize.id)).includes('TILE_SIZE_OUT_OF_RANGE'));
   assert.equal((await candidates()).length, count);
 });
 

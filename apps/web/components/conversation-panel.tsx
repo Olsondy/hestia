@@ -112,7 +112,7 @@ export function ConversationPanel({ project, selectedObjectId, onSelect, onOpenS
   const replayPending = !!task && task.eventsCursor > (taskEvents.at(-1)?.seq ?? 0);
   const submittedId = task?.conversation?.input.selectedObjectId;
   const submittedName = submittedId ? project.scene.objects.find(item => item.id === submittedId)?.name || objectName(submittedId) : '未选择物品';
-  const title = task?.status === 'completed' && outcome ? adoptedCandidate ? '候选采用已记录' : outcomeNames[outcome.kind] : task?.status === 'running' && task.conversation ? ({ accepted: '已接收', calling_model: '正在回复', validating: '正在检查本轮结果', committing: '正在保存修改', finished: '正在完成本轮' })[task.conversation.phase] : task ? statusNames[task.status] : '';
+  const title = task?.status === 'completed' && outcome ? adoptedCandidate ? '候选采用已记录' : outcomeNames[outcome.kind] : task?.status === 'running' && task.conversation ? ({ accepted: '已接收', calling_model: '正在回复', using_tools: '正在处理', validating: '正在检查本轮结果', committing: '正在保存修改', finished: '正在完成本轮' })[task.conversation.phase] : task ? statusNames[task.status] : '';
   return <section className="conversation-panel" aria-labelledby="conversation-title">
     <header className="conversation-heading"><h2 id="conversation-title">聊聊空间，做一点改变。</h2><p>问一个问题，或说出想调整的家具。接收后，关页也会继续。</p></header>
     <div className="conversation-layout">

@@ -57,7 +57,7 @@ export type ExecutionBudget = { profile: ModelProfile; callLimit: number; tokenL
   reservedTokens: number; unresolvedAttempts: number; attempts: ModelAttempt[]; stopReason: string | null };
 export type ConversationState = {
   input: { message: string; selectedObjectId: string | null; referenceFrame: 'plan' };
-  phase: 'accepted' | 'calling_model' | 'validating' | 'committing' | 'finished';
+  phase: 'accepted' | 'calling_model' | 'using_tools' | 'validating' | 'committing' | 'finished';
   outcome: ConversationOutcome | null;
   modelUsage: { inputTokens: number | null; outputTokens: number | null };
   brief?: ConversationBrief;

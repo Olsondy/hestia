@@ -15,7 +15,7 @@ import { initializeRenderQueue } from '../../renders/src/queue';
 import { initializeQueue } from '../../tasks/src/queue';
 import { appendConversationInput, cancelTask, createTask, getTask } from '../../tasks/src/service';
 import { runTask } from '../../tasks/src/runner';
-import { toolChunks } from '../../model-validation/src/protocol-fixture';
+import { chunk } from '../../model-validation/src/protocol-fixture';
 import { createService, enableModel, updateModel } from '../../model-registry/src/service';
 import { updateEnterprise } from '../../model-registry/src/grants';
 import { RECENT_TURNS } from '../../conversation/src/thread';
@@ -52,7 +52,10 @@ before(async () => {
     prompts.push(prompt);
     const reply = `收到：${prompt.userMessage}`;
     res.writeHead(200, { 'content-type': 'text/event-stream' });
-    res.end(toolChunks({ reply, decision: { kind: 'answer', message: reply } }, 'resolve_turn').map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n');
+    // K06-2: a lead turn ends when the model answers in text without calling tools.
+    const parts = [chunk({ role: 'assistant', content: reply }), chunk({}, 'stop'),
+      { id: 'k061', object: 'chat.completion.chunk', created: 1, model: 'synthetic-model', choices: [], usage: { prompt_tokens: 100, completion_tokens: 30, total_tokens: 130 } }];
+    res.end(parts.map(c => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n');
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`;

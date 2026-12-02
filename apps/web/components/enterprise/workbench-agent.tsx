@@ -50,7 +50,7 @@ export function useSchemeActions(lead: LeadView) {
 
 // ---------- 对话 ----------
 const prompts = ['客厅大气一点，整体浅色，加深色波打线', '整体换成另一套软装风格，地面保持浅色', '背景墙用纹理明显的石材工字铺'];
-const phaseText: Record<string, string> = { accepted: '已接收，正在排队', calling_model: '正在出方案', validating: '正在校验目录、规格与排版', committing: '正在保存候选', finished: '正在完成本轮' };
+const phaseText: Record<string, string> = { accepted: '已接收，正在排队', calling_model: '正在出方案', using_tools: '正在查目录、铺贴与校验', validating: '正在校验目录、规格与排版', committing: '正在保存候选', finished: '正在完成本轮' };
 const busy = (task: TaskView | undefined) => !!task && ['queued', 'running', 'retry_wait'].includes(task.status);
 type Line = { key: string; role: 'me' | 'ai' | 'sys'; text: string; task?: TaskView; current?: boolean };
 

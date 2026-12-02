@@ -17,7 +17,7 @@ import { runTask } from '../../tasks/src/runner';
 import { createService, enableModel, updateModel } from '../../model-registry/src/service';
 import { updateEnterprise } from '../../model-registry/src/grants';
 import { createMemberRequest } from '../../finish-requests/src/service';
-import { readLeadConversation } from '../../finish-requests/src/conversation';
+import { readLeadConversation, startLeadConversation } from '../../finish-requests/src/conversation';
 import { LEAD_INSTRUCTIONS_VERSION } from './lead-context';
 import { LEAD_TOOL_CONTRACT_VERSION } from './lead-tools';
 import { promptOf, scriptedModel, type ScriptedModel, type ScriptStep } from './lead-fixture';
@@ -112,7 +112,7 @@ test('the tools run in order; a refused call goes back to the model, which corre
   const { rows: calls } = await pool.query('SELECT status, input_tokens FROM model_calls WHERE task_id=$1', [task.id]);
   assert.deepEqual(calls.map(c => [c.status, c.input_tokens]), models.map(() => ['settled', 120]));
   // Only the enterprise tools are offered; the stone catalog arrives through search_stones, not the prompt.
-  assert.deepEqual(fake.requests[sent].tools!.map(t => t.function.name).sort(), ['check_scheme', 'choose_stones', 'search_stones', 'set_soft_style', 'set_tiling', 'understand']);
+  assert.deepEqual(fake.requests[sent].tools!.map(t => t.function.name).sort(), ['check_scheme', 'choose_stones', 'forget', 'remember', 'search_stones', 'set_soft_style', 'set_tiling', 'understand']);
   assert.equal(promptOf(fake.requests[sent]).lead.stones, undefined);
   // K06-3: the design process replays from the start, in order, one step per tool call plus the render.
   const replay = (await readTaskEvents(member, lead.projectId, task.id, 0)).events.filter(e => e.type === 'step');
@@ -166,4 +166,33 @@ test('a failed model call ends the turn as failed with nothing saved', async () 
   assert.equal(task.status, 'failed');
   assert.match(task.error!.message, /空间未修改/);
   assert.deepEqual((await stepsOf(task.id)).map(s => `${s.kind}:${s.status}`), ['model:failed']);
+});
+
+test('memory: remembered from a member quote, carried to later calls, forgotten, written once on recovery, not carried into a new conversation', async () => {
+  const nextTurn = async () => Number((await pool.query(`SELECT coalesce(max(t.turn), 0) + 1 AS n FROM design_tasks t JOIN conversations c ON c.id = t.conversation_id
+    WHERE c.project_id=$1 AND c.archived_at IS NULL`, [lead.projectId])).rows[0].n);
+  const memories = async () => (await pool.query("SELECT m.id, m.text, m.status FROM conversation_memories m JOIN conversations c ON c.id = m.conversation_id WHERE c.project_id=$1 ORDER BY m.created_at", [lead.projectId])).rows;
+  let turnNo = await nextTurn();
+  const said = await turn('客户说不要深色石材，太压抑', [{ tools: [tool('remember', { text: '客户不要深色石材', turn: turnNo, quote: '不要深色石材' }),
+    tool('remember', { text: '客户喜欢新中式', turn: turnNo, quote: '推荐新中式' })] }, { text: '记住了。' }]);
+  assert.deepEqual((await stepsOf(said.id)).filter(s => s.kind === 'tool').map(s => `${s.name}:${s.status}`), ['remember:ok', 'remember:rejected'], 'a quote not in the member message is refused');
+  assert.deepEqual((await memories()).map(m => [m.text, m.status]), [['客户不要深色石材', 'active']]);
+  assert.ok(!(await readTaskEvents(member, lead.projectId, said.id, 0)).events.some(e => e.type === 'step'), 'memory is not part of the design process');
+  await turn('出个方案', [{ text: '好的。' }]);
+  assert.match(promptOf(fake.requests.at(-1)!).memory, /客户不要深色石材（第 \d+ 轮）/);
+  const [line] = await memories();
+  await turn('客户改口了，深色也可以', [{ tools: [tool('forget', { memoryId: line.id.slice(0, 8), reason: '客户改口' })] }, { text: '已更新。' }]);
+  await turn('再出一版', [{ text: '好的。' }]);
+  assert.equal(promptOf(fake.requests.at(-1)!).memory, '', 'a forgotten line is no longer sent');
+  // Recovery after the model result was saved: the memory is written once.
+  turnNo = await nextTurn();
+  fake.script.splice(0, fake.script.length, { tools: [tool('remember', { text: '客户要地暖友好的石材', turn: turnNo, quote: '地暖' })] }, { text: '好。' });
+  const task = await createTask(member, lead.projectId, { protocol: 'conversation-v1', operationId: randomUUID(), expectedRevision: await revision(), message: '家里有地暖', referenceFrame: 'plan' }, producer);
+  await assert.rejects(runTask(task.id, { conversation: { afterModelPersisted: async () => { throw new Error('synthetic crash'); } } }));
+  await pool.query("UPDATE design_tasks SET lease_until = clock_timestamp() - interval '1 second' WHERE id=$1", [task.id]);
+  await runTask(task.id);
+  assert.equal((await memories()).filter(m => m.text === '客户要地暖友好的石材').length, 1);
+  await startLeadConversation(member, workspaceId, lead.id, { operationId: randomUUID() });
+  await turn('新的开始', [{ text: '好的。' }]);
+  assert.equal(promptOf(fake.requests.at(-1)!).memory, '', 'a new conversation starts without the old memory');
 });

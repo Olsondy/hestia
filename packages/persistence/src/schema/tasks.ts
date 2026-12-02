@@ -73,6 +73,33 @@ export const designTasks = pgTable("design_tasks", {
 ]);
 
 /**
+ * K06-7 (ADR-0020): a conversation's background memory, one line per row — what the customer wants or does not want,
+ * quoted from a member's message in this conversation. Rows are only added or marked forgotten, never rewritten. The
+ * model reads the active lines on every call; members never see them. A new conversation starts without them.
+ */
+export const conversationMemories = pgTable("conversation_memories", {
+	id: uuid().primaryKey().notNull(),
+	conversationId: uuid("conversation_id").notNull(),
+	text: text().notNull(),
+	/** The turn whose member message the line quotes, and the quote itself. */
+	sourceTurn: integer("source_turn").notNull(),
+	quote: text().notNull(),
+	/** The tool call that wrote it (agent_steps), so a replayed turn never writes it twice. */
+	createdByStep: uuid("created_by_step").notNull(),
+	status: text().$type<'active' | 'forgotten'>().default('active').notNull(),
+	forgetReason: text("forget_reason"),
+	forgottenByStep: uuid("forgotten_by_step"),
+	createdAt: timestamp("created_at", { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
+	forgottenAt: timestamp("forgotten_at", { withTimezone: true, mode: 'date' }),
+}, (table) => [
+	foreignKey({ columns: [table.conversationId], foreignColumns: [conversations.id], name: "conversation_memories_conversation_id_fkey" }).onDelete("cascade"),
+	index("conversation_memories_active").on(table.conversationId).where(sql`status = 'active'`),
+	check("conversation_memories_status_check", sql`status = ANY (ARRAY['active'::text, 'forgotten'::text])`),
+	check("conversation_memories_forgotten_check", sql`(status = 'forgotten') = (forgotten_at IS NOT NULL)`),
+	check("conversation_memories_turn_check", sql`source_turn > 0`),
+]);
+
+/**
  * K06-2 (ADR-0020): call records of a lead turn, one row per model call and per tool call, in order. The loop resumes
  * from the last saved row, so a model call is never repeated and a tool is never executed twice. Raw content is for
  * platform support only (AM06); members see the design process.

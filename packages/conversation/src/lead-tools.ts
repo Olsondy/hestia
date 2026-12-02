@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import type { StoneSpec } from '../../contracts/src/finishes';
@@ -11,7 +12,9 @@ import { designOf, layoutIssues, resolveScheme, resolveTilings } from '../../fin
 // nothing and its reasons go back to the model. Tiling and soft style write only to this turn's draft, which is
 // folded from the saved tool calls; the draft becomes a candidate when the turn ends.
 
-export const LEAD_TOOL_CONTRACT_VERSION = 'enterprise-tools-1';
+export const LEAD_TOOL_CONTRACT_VERSION = 'enterprise-tools-2';
+/** K06-7: active memory lines per conversation. */
+export const MEMORY_LIMIT = 50;
 
 const catalogId = z.string().min(1).max(120), reason = z.string().trim().min(1).max(200);
 export const leadToolSchemas = {
@@ -26,6 +29,8 @@ export const leadToolSchemas = {
   set_tiling: schemeTilingProposalSchema,
   set_soft_style: z.object({ softStyleId: catalogId, softChoices: z.array(catalogId).max(3).optional() }).strict(),
   check_scheme: z.object({ name: z.string().trim().min(1).max(20), summary: z.string().trim().min(1).max(120) }).strict(),
+  remember: z.object({ text: z.string().trim().min(1).max(200), turn: z.number().int().positive(), quote: z.string().trim().min(1).max(200) }).strict(),
+  forget: z.object({ memoryId: z.string().trim().min(6).max(40), reason: z.string().trim().min(1).max(200) }).strict(),
 };
 export type LeadToolName = keyof typeof leadToolSchemas;
 const descriptions: Record<LeadToolName, string> = {
@@ -35,6 +40,8 @@ const descriptions: Record<LeadToolName, string> = {
   set_tiling: '给一组饰面设定铺贴：石材、规格（毫米）、铺法，地面可加波打线。写入本轮草稿；同一饰面再次设定会覆盖。',
   set_soft_style: '设定本套方案的软装风格，可附客户可切换的其他风格（合计不超过 3 套）。写入本轮草稿。',
   check_scheme: '给草稿起名并整体校验（石材目录、规格、排版、软装能否放下）。返回冲突与提示。',
+  remember: '记住本段对话里一条长期有效的要求或禁忌（如客户不要深色石材）。turn 是那句话所在的轮次，quote 是那一轮成员消息里的原话片段；不能引用助手的答复。',
+  forget: '忘掉一条已过时的记忆（客户改口、要求作废），memoryId 用记忆列表里的编号，并写原因。',
 };
 /** Declarations only (no execute): the loop runs each call itself and saves it as a call record. */
 export const leadTools: ToolSet = Object.fromEntries((Object.keys(leadToolSchemas) as LeadToolName[])
@@ -44,7 +51,10 @@ type TilingGroup = SchemeDecision['tilings'][number];
 /** What the executor checks against: the space at the turn's revision and the enterprise's active catalogs. */
 export type LeadWorld = { state: Pick<SpatialState, 'fixedFacts' | 'currentLayout'>; stones: StoneSpec[]; styles: SoftStyle[]; requested: string[];
   /** K06-4: the draft the turn starts from (the base version or lead scheme), empty for a blank space. */
-  base?: LeadDraft };
+  base?: LeadDraft;
+  /** K06-7: the conversation's active memory at the start of the turn, and its members' messages by turn (for quotes). */
+  memory?: { active: MemoryLine[]; messages: Map<number, string> } };
+export type MemoryLine = { id: string; text: string; sourceTurn: number };
 export type LeadDraft = { tilings: Map<string, TilingGroup>; softStyleId: string | null; softChoices: string[]; name: string | null; summary: string | null };
 export type ToolOutcome = { status: 'ok' | 'rejected'; output: Record<string, unknown> };
 
@@ -91,8 +101,22 @@ export function draftDecision(draft: LeadDraft, fallback: { name: string; summar
     softStyleId: draft.softStyleId, softChoices: draft.softChoices };
 }
 
+/** The active memory after this turn's saved, accepted remember / forget calls, in order. */
+export function foldMemory(calls: { name: string; status: string; input: unknown; output: unknown }[], initial: MemoryLine[]): MemoryLine[] {
+  let active = [...initial];
+  for (const call of calls) {
+    if (call.status !== 'ok') continue;
+    const output = call.output as { id?: string };
+    if (call.name === 'remember') { const value = leadToolSchemas.remember.parse(call.input); active = [...active, { id: output.id!, text: value.text, sourceTurn: value.turn }]; }
+    if (call.name === 'forget') active = active.filter(line => line.id !== output.id);
+  }
+  return active;
+}
+/** Quotes are compared without whitespace and punctuation differences. */
+const plain = (text: string) => text.replace(/[\s\p{P}]/gu, '');
+
 /** Runs one tool call against the world and the current draft. Pure: the caller saves the outcome as a call record. */
-export function executeLeadTool(name: string, input: unknown, world: LeadWorld, draft: LeadDraft): ToolOutcome {
+export function executeLeadTool(name: string, input: unknown, world: LeadWorld, draft: LeadDraft, memory: MemoryLine[] = []): ToolOutcome {
   if (!(name in leadToolSchemas)) return rejected(`没有工具「${name}」。可用：${Object.keys(leadToolSchemas).join('、')}。`);
   const parsed = leadToolSchemas[name as LeadToolName].safeParse(input);
   if (!parsed.success) return rejected(`参数不合法：${parsed.error.issues.slice(0, 5).map(issue => `${issue.path.join('.') || '参数'} ${issue.message}`).join('；')}`);
@@ -148,8 +172,24 @@ export function executeLeadTool(name: string, input: unknown, world: LeadWorld, 
       if (conflicts.length || !('design' in result)) return rejected('整体校验没有通过。', conflicts);
       return { status: 'ok', output: { ok: true, hints: hintsOf(result.issues) } };
     }
+    case 'remember': {
+      const value = parsed.data as z.infer<typeof leadToolSchemas.remember>, said = world.memory?.messages.get(value.turn);
+      if (memory.length >= MEMORY_LIMIT) return rejected(`有效记忆已满 ${MEMORY_LIMIT} 条，先用 forget 忘掉过时的条目。`);
+      if (said === undefined) return rejected(`本段对话没有第 ${value.turn} 轮的成员消息。`);
+      if (!plain(said).includes(plain(value.quote))) return rejected(`quote 必须是第 ${value.turn} 轮成员消息里的原话；助手的答复和推测不能成为记忆。`);
+      if (memory.some(line => plain(line.text) === plain(value.text))) return rejected('已经记住了同样的内容。');
+      return { status: 'ok', output: { ok: true, id: randomUUID() } };
+    }
+    case 'forget': {
+      const value = parsed.data as z.infer<typeof leadToolSchemas.forget>, found = memory.filter(line => line.id.startsWith(value.memoryId));
+      if (found.length !== 1) return rejected(`没有编号为「${value.memoryId}」的有效记忆。`);
+      return { status: 'ok', output: { ok: true, id: found[0].id } };
+    }
   }
 }
+
+/** The active memory as the model reads it: a markdown list with short ids for forget. */
+export const memoryMarkdown = (lines: MemoryLine[]) => lines.map(line => `- [${line.id.slice(0, 8)}] ${line.text}（第 ${line.sourceTurn} 轮）`).join('\n');
 
 /**
  * K06-3 (ADR-0020): one design-process step per tool call, as members see it — what was done, to which finishes, why.
@@ -191,5 +231,7 @@ export function designStep(name: string, input: unknown, outcome: ToolOutcome, w
       return { kind: 'check', title: '校验', status, points: ok ? hints : issues.map(issue => issue.message),
         finishIds: [...new Set(issues.flatMap(issue => issue.objectId && world.state.fixedFacts.finishes?.some(f => f.id === issue.objectId) ? [issue.objectId] : []))],
         summary: ok ? `通过${hints.length ? ` · ${hints.length} 处提示` : ''}` : `未通过 · ${why}` }; }
+    // Memory stays in the background: it has call records but is not part of the design process.
+    case 'remember': case 'forget': return null;
   }
 }

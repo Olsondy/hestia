@@ -4,7 +4,7 @@ import { DomainError, spatialStateSchema } from '../../contracts/src/project';
 import type { ConversationOutcome } from '../../contracts/src/tasks';
 import type { SchemeCandidateIssue } from '../../contracts/src/agent-schemes';
 import { db, pool, transaction } from '../../persistence/src/client';
-import { agentSteps, designTasks, finishRequests, projects, schemeVersions } from '../../persistence/src/schema';
+import { agentSteps, conversationMemories, designTasks, finishRequests, projects, schemeVersions } from '../../persistence/src/schema';
 import { canAccessProject } from '../../workspaces/src/access';
 import { appendEvent, taskRow } from '../../tasks/src/service';
 import { fenced, type TaskClaim } from '../../tasks/src/runner';
@@ -18,7 +18,7 @@ import { recentTurns } from './thread';
 import { reserveQueued, workspaceConfiguration } from './quota';
 import { selectModelProfile } from './profile';
 import { MODEL_MAX_OUTPUT_TOKENS, MODEL_TIMEOUT_MS } from './model';
-import { changedScheme, designStep, draftDecision, emptyDraft, executeLeadTool, foldDraft, LEAD_TOOL_CONTRACT_VERSION, leadTools, type LeadDraft, type LeadWorld } from './lead-tools';
+import { changedScheme, designStep, draftDecision, emptyDraft, executeLeadTool, foldDraft, foldMemory, memoryMarkdown, type MemoryLine, LEAD_TOOL_CONTRACT_VERSION, leadTools, type LeadDraft, type LeadWorld } from './lead-tools';
 import { LEAD_INSTRUCTIONS_VERSION, leadInstructions, leadMessages, leadPrompt, type ModelOutput, type ToolCall } from './lead-context';
 export { LEAD_INSTRUCTIONS_VERSION, leadMessages, leadPrompt } from './lead-context';
 
@@ -82,6 +82,15 @@ async function leadWorld(projectId: string, revision: number): Promise<LeadWorld
   return { state: spatialStateSchema.parse(project.snapshot), stones, styles, requested: (request?.finishIds as string[] | undefined) ?? [] };
 }
 
+/** The conversation's active memory lines and its members' messages up to this turn (turn → message). */
+async function conversationMemory(conversationId: string, turn: number) {
+  const active = await db.select({ id: conversationMemories.id, text: conversationMemories.text, sourceTurn: conversationMemories.sourceTurn }).from(conversationMemories)
+    .where(and(eq(conversationMemories.conversationId, conversationId), eq(conversationMemories.status, 'active'))).orderBy(asc(conversationMemories.createdAt));
+  const turns = await db.select({ turn: designTasks.turn, conversation: designTasks.conversation }).from(designTasks)
+    .where(and(eq(designTasks.conversationId, conversationId), sql`${designTasks.turn} <= ${turn}`));
+  return { active, messages: new Map(turns.map(t => [t.turn!, (t.conversation as { input: { message: string } }).input.message])) };
+}
+
 type Stop = { code: string; message: string };
 const stops = {
   MODEL_CALL_LIMIT: (n: number) => `本轮已达到模型调用上限（${n} 次），按已完成的部分收尾。`,
@@ -99,9 +108,11 @@ export async function runLeadTurn(claim: TaskClaim, abort: AbortSignal, options:
   if (!lead || !row.conversation_id) throw new DomainError('NOT_LEAD', '这个项目不是企业线索的空间。');
   // K06-4: the turn starts from the version or lead scheme the member was looking at; the draft begins as that design.
   const base = await transaction(client => loadBase(client, row.conversation_id!, conversation.base));
-  const world = { ...await leadWorld(row.project_id, row.expected_revision), base: draftOf(base), baseDesign: base };
-  const prompt = leadPrompt({ lead, baseScheme: basePrompt(base, world.state.fixedFacts, world.styles), recentTurns: await recentTurns(pool, row.conversation_id, row.turn!),
-    userMessage: conversation.input.message });
+  // K06-7: the conversation's active memory, and its members' messages by turn so remember can check its quote.
+  const memory = await conversationMemory(row.conversation_id, row.turn!);
+  const world = { ...await leadWorld(row.project_id, row.expected_revision), base: draftOf(base), baseDesign: base, memory };
+  const prompt = leadPrompt({ lead, baseScheme: basePrompt(base, world.state.fixedFacts, world.styles), memory: memoryMarkdown(memory.active),
+    recentTurns: await recentTurns(pool, row.conversation_id, row.turn!), currentTurn: row.turn!, userMessage: conversation.input.message });
   let steps = await readSteps(taskId);
   // A result saved before an interruption may not have been settled yet; settlement is idempotent.
   for (const step of steps) if (step.kind === 'model' && step.modelCallId && step.status !== 'running')
@@ -125,7 +136,7 @@ export async function runLeadTurn(claim: TaskClaim, abort: AbortSignal, options:
       const pending = output.calls.find(call => !tools.some(tool => tool.modelSeq === last.seq && tool.toolCallId === call.toolCallId));
       if (pending) {
         if (tools.length >= limits.toolCalls) return finishLeadTurn(claim, world, steps, { stop: { code: 'TOOL_LIMIT', message: stops.TOOL_LIMIT(limits.toolCalls) } });
-        await runTool(claim, last.seq, steps.length + 1, pending, world, foldDraft(tools, world.base));
+        await runTool(claim, last.seq, steps.length + 1, pending, world, foldDraft(tools, world.base), foldMemory(tools, world.memory.active));
         steps = await readSteps(taskId); continue;
       }
     }
@@ -187,12 +198,22 @@ export async function runLeadTurn(claim: TaskClaim, abort: AbortSignal, options:
 }
 
 /** Run one tool call and save it with its result in the same transaction: a saved call never runs again. */
-async function runTool(claim: TaskClaim, modelSeq: number, seq: number, call: ToolCall, world: LeadWorld, draft: LeadDraft) {
-  const started = performance.now(), result = executeLeadTool(call.toolName, call.input, world, draft);
+async function runTool(claim: TaskClaim, modelSeq: number, seq: number, call: ToolCall, world: LeadWorld, draft: LeadDraft, memory: MemoryLine[]) {
+  const started = performance.now(), result = executeLeadTool(call.toolName, call.input, world, draft, memory);
   await transaction(async (client, tx) => {
     const task = await fenced(client, claim);
-    await tx.insert(agentSteps).values({ taskId: claim.taskId, projectId: task.project_id, seq, kind: 'tool', name: call.toolName, modelSeq, toolCallId: call.toolCallId,
-      status: result.status, input: (call.input ?? {}) as object, output: result.output, elapsedMs: Math.round(performance.now() - started), finishedAt: sql`now()` });
+    const [{ id: stepId }] = await tx.insert(agentSteps).values({ taskId: claim.taskId, projectId: task.project_id, seq, kind: 'tool', name: call.toolName, modelSeq, toolCallId: call.toolCallId,
+      status: result.status, input: (call.input ?? {}) as object, output: result.output, elapsedMs: Math.round(performance.now() - started), finishedAt: sql`now()` })
+      .returning({ id: agentSteps.id });
+    // K06-7: the memory write shares the call record's transaction, so a replayed turn never writes it twice.
+    if (result.status === 'ok' && call.toolName === 'remember') {
+      const value = call.input as { text: string; turn: number; quote: string };
+      await tx.insert(conversationMemories).values({ id: String(result.output.id), conversationId: task.conversation_id!, text: value.text.trim(), sourceTurn: value.turn,
+        quote: value.quote.trim(), createdByStep: stepId });
+    }
+    if (result.status === 'ok' && call.toolName === 'forget')
+      await tx.update(conversationMemories).set({ status: 'forgotten', forgetReason: String((call.input as { reason: string }).reason).trim(), forgottenByStep: stepId,
+        forgottenAt: sql`now()` }).where(and(eq(conversationMemories.id, String(result.output.id)), eq(conversationMemories.conversationId, task.conversation_id!)));
     if (task.conversation!.phase !== 'using_tools') {
       task.conversation!.phase = 'using_tools';
       await tx.update(designTasks).set({ conversation: task.conversation }).where(eq(designTasks.id, claim.taskId));

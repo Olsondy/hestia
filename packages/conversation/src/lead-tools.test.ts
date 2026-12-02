@@ -4,7 +4,7 @@ import { demoVillaScene } from '../../finishes/src/demo-villa-scene';
 import { demoStones } from '../../finishes/src/demo-stones';
 import { demoSoftStyles } from '../../soft-styles/src/demo-styles';
 import type { LeadContext } from '../../finish-requests/src/agent';
-import { draftDecision, emptyDraft, executeLeadTool, foldDraft, leadTools, type LeadWorld } from './lead-tools';
+import { draftDecision, emptyDraft, executeLeadTool, foldDraft, foldMemory, leadTools, MEMORY_LIMIT, memoryMarkdown, type LeadWorld, type MemoryLine } from './lead-tools';
 import { leadMessages, leadPrompt } from './lead-context';
 
 // K06-2 (ADR-0020): the enterprise tool set and the context of each model call, without a database or a model.
@@ -15,7 +15,7 @@ const run = (name: string, input: unknown, calls: { name: string; status: string
 const codes = (output: Record<string, unknown>) => ((output.issues ?? []) as { code: string }[]).map(issue => issue.code);
 
 test('only the enterprise tools are offered; personal move, rotate and layout tools are not', () => {
-  assert.deepEqual(Object.keys(leadTools).sort(), ['check_scheme', 'choose_stones', 'search_stones', 'set_soft_style', 'set_tiling', 'understand']);
+  assert.deepEqual(Object.keys(leadTools).sort(), ['check_scheme', 'choose_stones', 'forget', 'remember', 'search_stones', 'set_soft_style', 'set_tiling', 'understand']);
 });
 
 test('stone search finds catalog stones; a stone outside the catalog returns the whole catalog to pick a substitute', () => {
@@ -62,11 +62,15 @@ test('the whole check needs tiling and a soft style; the draft folds into one pr
 });
 
 test('each model call carries, in order: lead data, base scheme, recent turns and this message, then this turn\'s tool calls and results', () => {
-  const lead = { requestId: 'r', title: '线索', note: null, preferences: null, levels: [], rooms: [], finishes: [], softStyles: [], schemes: [],
+  const lead = { requestId: 'r', title: '线索', note: null, preferences: { style: '喜欢深色背景墙' }, levels: [], rooms: [], finishes: [], softStyles: [], schemes: [],
     stones: [{ id: 's', name: '石', surface: 'polished', lengthMm: [600, 1200], widthMm: [600, 1200] }] } as unknown as LeadContext;
-  const prompt = leadPrompt({ lead, baseScheme: null, recentTurns: [{ turn: 1, message: '之前', reply: '好', status: 'completed', outcome: 'answer' }], userMessage: '这轮' });
+  const memory = memoryMarkdown([{ id: 'abcdef12-0000-4000-8000-000000000000', text: '客户不要深色石材', sourceTurn: 1 }]);
+  const prompt = leadPrompt({ lead, baseScheme: null, memory, recentTurns: [{ turn: 1, message: '之前', reply: '好', status: 'completed', outcome: 'answer' }], currentTurn: 2, userMessage: '这轮' });
   const parsed = JSON.parse(prompt);
-  assert.deepEqual(Object.keys(parsed), ['lead', 'baseScheme', 'recentTurns', 'userMessage']);
+  // K06-7: memory sits after the lead data and base scheme, before the recent turns.
+  assert.deepEqual(Object.keys(parsed), ['lead', 'baseScheme', 'memory', 'recentTurns', 'currentTurn', 'userMessage']);
+  assert.equal(parsed.memory, '- [abcdef12] 客户不要深色石材（第 1 轮）');
+  assert.equal(parsed.lead.preferences.style, '喜欢深色背景墙', 'a memory in conflict with the lead data does not hide it; both reach the model');
   assert.equal(parsed.lead.stones, undefined, 'the stone catalog is read through search_stones');
   assert.equal(parsed.lead.stoneCount, 1);
   const call = { type: 'tool-call', toolCallId: 'c1', toolName: 'search_stones', input: { query: '白' } };
@@ -79,4 +83,24 @@ test('each model call carries, in order: lead data, base scheme, recent turns an
   assert.deepEqual(messages.map(message => message.role), ['user', 'assistant', 'tool']);
   assert.equal(messages[0].content, prompt);
   assert.deepEqual((messages[2].content as { toolCallId: string; output: unknown }[]).map(part => [part.toolCallId, part.output]), [['c1', { type: 'json', value: { ok: true } }]]);
+});
+
+test('remember quotes a member message of this conversation; forget names an active line; both fold in order', () => {
+  const memoryWorld: LeadWorld = { ...world, memory: { active: [], messages: new Map([[1, '客户说不要深色石材，太压抑'], [2, '客厅大气一点']]) } };
+  const remember = (input: unknown, active: MemoryLine[] = []) => executeLeadTool('remember', input, memoryWorld, emptyDraft(), active);
+  const ok = remember({ text: '客户不要深色石材', turn: 1, quote: '不要深色石材' });
+  assert.equal(ok.status, 'ok');
+  assert.match(String(remember({ text: '客户不要深色石材', turn: 7, quote: '不要深色石材' }).output.error), /没有第 7 轮/);
+  assert.match(String(remember({ text: '客户喜欢新中式', turn: 2, quote: '推荐新中式软装' }).output.error), /原话/, 'a phrase from the assistant reply is not a member quote');
+  const full = Array.from({ length: MEMORY_LIMIT }, (_, i) => ({ id: `m${i}-000000`, text: `第 ${i} 条`, sourceTurn: 1 }));
+  assert.match(String(remember({ text: '再记一条', turn: 2, quote: '大气' }, full).output.error), /已满 50 条/);
+  const line = { id: String(ok.output.id), text: '客户不要深色石材', sourceTurn: 1 };
+  assert.match(String(remember({ text: '客户不要深色石材', turn: 1, quote: '不要深色石材' }, [line]).output.error), /同样的内容/);
+  const forget = executeLeadTool('forget', { memoryId: line.id.slice(0, 8), reason: '客户改口' }, memoryWorld, emptyDraft(), [line]);
+  assert.deepEqual([forget.status, forget.output.id], ['ok', line.id]);
+  assert.match(String(executeLeadTool('forget', { memoryId: 'zzzzzzzz', reason: '无' }, memoryWorld, emptyDraft(), [line]).output.error), /没有编号/);
+  const calls = [{ name: 'remember', status: 'ok', input: { text: '客户不要深色石材', turn: 1, quote: '不要深色石材' }, output: ok.output },
+    { name: 'remember', status: 'rejected', input: { text: '无效', turn: 9, quote: 'x' }, output: {} }, { name: 'forget', status: 'ok', input: {}, output: forget.output }];
+  assert.deepEqual(foldMemory(calls.slice(0, 2), []).map(m => m.text), ['客户不要深色石材']);
+  assert.deepEqual(foldMemory(calls, []), []);
 });

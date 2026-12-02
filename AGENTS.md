@@ -20,6 +20,16 @@ Hestia（取名自古希腊炉火女神赫斯提亚，造屋之始祖）是空�
 - 开发按实际依赖调度，无阻塞的独立工单可由子 Agent 并行推进；验收通过后才能关闭工单并解除下游阻塞。
 - 用户暂停的工单（见 `docs/status.md`）不主动恢复。
 
+### Branches and Worktrees
+
+多个会话可能同时开发，主工作区（仓库根目录）只停在 `main` 上，用于同步远端、合并与查看，不在其中改代码或文档。
+
+- **新开**：每项开发（一张工单或一组相关改动）从最新的 `main` 在 `.worktree/` 下新建工作树与分支，如 `git worktree add .worktree/am-acceptance -b chore/am-acceptance main`。分支名用 `<type>/<简述>`，type 与提交类型一致（feat、fix、docs、chore 等）；`.worktree/` 已在 `.gitignore` 中。
+- **准备**：新工作树里运行 `pnpm install --frozen-lockfile`，并从主工作区复制 `.env`（不提交）。同时有别的开发服务器时换端口：工作树的 `.env` 设 `PORT` 并把 `BETTER_AUTH_URL` 改成同一端口。
+- **数据库**：各工作树共用本地 PostgreSQL。生成迁移前先 rebase 到最新的 `main`；如果 `main` 后来又加了迁移，删掉本分支生成的迁移文件与 snapshot，rebase 后重新 `pnpm db:generate`，不手改编号或 `_journal.json`。
+- **合并**：完成并验证后，在工作树里 rebase 到最新的 `main`，再到主工作区 `git merge --ff-only <分支>`。推送仍须用户要求。合并后用 `git worktree remove` 删除工作树并删除本地分支。
+- 不在别的会话的工作树里改动、提交或重置；主工作区里出现未提交改动时，先确认归属再动。
+
 ### Issue Tracking
 
 任务与规格记录在本仓库 GitHub Issues，使用 `gh` CLI。操作规范见 `docs/agents/issue-tracker.md`；父子工单与阻塞关系使用 GitHub 原生关系，用 `gh` 查询，仓库内不另存工单正文或映射。

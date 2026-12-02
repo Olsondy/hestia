@@ -68,6 +68,7 @@ function TopBar(nav) {
       <button class="icon-btn" data-act="theme" aria-label="${dark ? '切换到浅色' : '切换到深色'}">${ic(dark ? 'sun' : 'moon', 17)}</button>
       ${state.session && nav !== false && (state.role === 'admin' || readonly()) ? `<a class="icon-btn${nav === 'settings' ? ' icon-btn--on' : ''}" href="#/settings/models" aria-label="企业设置"${nav === 'settings' ? ' aria-current="page"' : ''} title="企业设置">${ic('gear', 17)}</a>` : ''}
       ${state.session && nav !== false ? `${readonly() ? `<span class="member"><span class="member__name">${supportAgent.name} · ${supportAgent.org}</span><span class="tag tag--act">只读</span></span>` : `<span class="member"><span class="member__name">${member.name}</span><span class="avatar" title="${member.name}">顾</span></span>`}<button class="icon-btn" data-act="logout" aria-label="退出登录">${icon('logout', 16)}</button>` : ''}
+      <button class="proto-btn" data-act="font" title="对比两种字体规则（审阅用，不属于产品界面）">字体：${fontMode() === 'brand' ? '全部渔阳体（原）' : '标题渔阳体 · 正文系统（新）'}</button>
       <button class="proto-btn" data-act="review">审阅</button></div></header>${state.session && nav !== false && readonly() ? `<div class="support-bar" role="status">${icon('info', 15)}<span><b>平台支持 · 只读</b>你正以超级管理员身份查看本企业的工作台，不能修改方案、发消息或改设置。本次进入已记入企业的访问记录。</span></div>` : ''}`;
 }
 const Shell = (content, nav) => `${TopBar(nav)}<main id="page">${content}</main>`;
@@ -753,6 +754,7 @@ const actions = {
   reset: () => { closeModal(); reset(); go('/'); },
   logout: () => { state.session = false; state.login = {email: member.email, error: null}; go('/login'); },
   theme: () => { state.theme = isDark() ? 'light' : 'dark'; applyTheme(); },
+  font: () => { localStorage.setItem(fontKey, fontMode() === 'brand' ? 'split' : 'brand'); applyFont(); },
   nav: el => { go(el.dataset.v.replace(/^#/, '')); return false; },
   toast: el => { toast(el.dataset.v); return false; },
   follow: el => { const l = current(); if (l.follow !== el.dataset.v) { l.follow = el.dataset.v; l.notes.push({by: member.name, at: Date.now(), text: `跟进状态改为「${followName[l.follow]}」`}); toast(`已标记为${followName[l.follow]}`); } },
@@ -854,6 +856,10 @@ const actions = {
     save(); go(`/lead/${id}`); if (!viaAgent) setTimeout(() => shareModal(id), 250); return false;
   },
 };
+// 审阅用字体对比：split = 标题用仓耳渔阳体、正文与界面用系统字体（新）；brand = 全部仓耳渔阳体（原）。?font=brand|split 可直接指定。
+const fontKey = 'hestia.enterprise-workbench.font';
+const fontMode = () => localStorage.getItem(fontKey) === 'brand' ? 'brand' : 'split';
+function applyFont() { document.documentElement.dataset.font = fontMode(); }
 function applyTheme() { if (state.theme === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = state.theme; }
 
 // ---------- 渲染 ----------
@@ -961,4 +967,5 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && state.modelMenu) { 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (state.theme === 'system') render(); });
 // 原型：从平台管理后台「进入工作台」打开时带 ?as=support
 if (new URLSearchParams(location.search).get('as') === 'support') { reset(); enterSupport(); history.replaceState(null, '', location.pathname + (location.hash || '#/')); }
-applyTheme(); render();
+{ const f = new URLSearchParams(location.search).get('font'); if (f === 'brand' || f === 'split') localStorage.setItem(fontKey, f); }
+applyTheme(); applyFont(); render();

@@ -43,7 +43,11 @@ const icon = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24"
 // ========== Components ==========
 // 每个函数对应一个将来的 React 组件；参数即 props。
 const Screen = (body, {cls = '', bar = '', after = ''} = {}) => `<div class="screen ${cls}">${bar}${body}${after}</div>`;
-const ProtoButton = () => `<button class="proto-btn" data-act="review" aria-label="原型审阅导航">审阅</button>`;
+// 审阅用字体对比：split = 标题用仓耳渔阳体、正文与界面用系统字体（新）；brand = 全部仓耳渔阳体（原）。?font=brand|split 可直接指定。
+const fontKey = 'hestia.client-h5-v2.font';
+const fontMode = () => localStorage.getItem(fontKey) === 'brand' ? 'brand' : 'split';
+function applyFont() { document.documentElement.dataset.font = fontMode(); }
+const ProtoButton = () => `<span class="proto-pair"><button class="proto-btn" data-act="font" aria-label="切换字体对比（审阅用）">${fontMode() === 'brand' ? '字体：原' : '字体：新'}</button><button class="proto-btn" data-act="review" aria-label="原型审阅导航">审阅</button></span>`;
 function AppBar({back, backAct, title = '', overlay = false, brand = false, end = ProtoButton()} = {}) {
   const start = backAct ? `<button class="icon-btn" data-act="${backAct[0]}" data-v="${backAct[1]}" aria-label="${backAct[2]}">${icon('back', 20)}</button>` : back ? `<a class="icon-btn ${overlay ? 'icon-btn--media' : ''}" href="#${back}" aria-label="返回">${icon('back', 20)}</a>`
     : brand ? `<span class="brand-mark" aria-label="${esc(workspace.name)}标志（占位）">标志</span>` : '<span></span>';
@@ -483,6 +487,7 @@ const current = () => { const {parts} = parse(); return parts[0] === 'project' ?
 const toggle = (a, v) => { const i = a.indexOf(v); i < 0 ? a.push(v) : a.splice(i, 1); };
 const shift = d => { const p = current(), u = ui(p.id); u.scheme = (u.scheme + d + p.schemes.length) % p.schemes.length; };
 const actions = {
+  font: () => { localStorage.setItem(fontKey, fontMode() === 'brand' ? 'split' : 'brand'); applyFont(); },
   review: () => { openReview(); return false; }, 'sheet-close': () => { closeSheet(); return false; }, jump: el => { window.__review.go(el.dataset.v); return false; },
   reset: () => { closeSheet(); seed({login: false}); go('/'); },
   start: () => { state.draft = freshDraft(); go(state.session ? '/new' : '/login?next=/new'); return false; },
@@ -556,4 +561,5 @@ document.addEventListener('pointerdown', e => { sx = e.target.closest('[data-swi
 document.addEventListener('pointerup', e => { if (sx !== null && Math.abs(e.clientX - sx) > 40 && current() && !parse().parts[2]) { shift(e.clientX < sx ? 1 : -1); save(); render(); } sx = null; });
 document.querySelector('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
 addEventListener('hashchange', () => { closeSheet(); render(); });
-applyTheme(); render();
+{ const f = new URLSearchParams(location.search).get('font'); if (f === 'brand' || f === 'split') localStorage.setItem(fontKey, f); }
+applyTheme(); applyFont(); render();

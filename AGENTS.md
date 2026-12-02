@@ -65,7 +65,7 @@ Single-context：根目录 `CONTEXT.md` + `docs/decisions/`。读取与维护规
 - 模型调用：AI SDK Core；后台任务：pg-boss + Hestia 有限状态运行器；流式事件：SSE 持久化。
 - 数据库：PostgreSQL 17.7（本地 Compose 联调，生产未定）；Drizzle ORM（`pg` 驱动）+ drizzle-kit，规则见下文「Database Rules」与 `docs/decisions/0009-drizzle-schema-and-migrations.md`。
 - 3D：Three.js（`packages/scene-runtime` 与原型内嵌）。
-- 字体：仓耳渔阳体（Tsanger YuYang）W01–W05，资源与授权声明在 `assets/fonts/tsanger-yuyang`。
+- 字体：品牌字体仓耳渔阳体（Tsanger YuYang）W01–W05，资源与授权声明在 `assets/fonts/tsanger-yuyang`；正文与界面用系统字体（ADR-0022）。
 
 ## Repository Map
 
@@ -140,7 +140,7 @@ pnpm test:db       # 本地真实 PostgreSQL 验证
 
 - 生产 UI 只参照原型家居杂志（editorial）方向的间距、布局、字体与动画；建筑展馆方向仅为原型历史，不构成双主题要求。
 - UI 设计技能使用 `.agents/skills/impeccable/SKILL.md`；不安装或启用 Impeccable hooks，更新技能时保留此约定。
-- 中文字体统一使用仓耳渔阳体，保留随附授权声明；运行时不依赖字体 CDN。
+- 品牌字体仓耳渔阳体只用于标题与展示（≥16px），正文、操作与数值用系统字体 `--font-ui`；平台后台全部用系统字体（ADR-0022）。保留随附授权声明；运行时不依赖字体 CDN。
 
 ### Product Guardrails
 

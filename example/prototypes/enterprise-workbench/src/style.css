@@ -7,8 +7,8 @@
   --c-ink:#161514;--c-ink-2:#5f5b54;--c-line:#e2ded6;--c-line-strong:#c9c3b8;
   --c-primary:#161514;--c-on-primary:#fff;--c-accent:#9a5b3f;--c-danger:#a23a26;
   --e-panel:0 1px 2px #0000000f,0 6px 20px #00000014;--e-pop:0 1px 2px #0000000f,0 6px 20px #00000014;--e-modal:0 2px 6px #0000001a,0 18px 40px #00000024;
-  --font:'Tsanger YuYang','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',system-ui,sans-serif;
-  --t-page:500 28px/1.3 var(--font);--t-title:500 20px/1.4 var(--font);--t-head:500 15px/1.5 var(--font);--t-body:400 14px/1.7 var(--font);--t-small:400 12px/1.55 var(--font);
+  --font-brand:'Tsanger YuYang','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei UI','Microsoft YaHei',system-ui,sans-serif;--font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',system-ui,sans-serif;--font:var(--font-ui);
+  --t-page:500 28px/1.3 var(--font-brand);--t-title:500 20px/1.4 var(--font-brand);--t-head:500 15px/1.5 var(--font);--t-body:400 14px/1.7 var(--font);--t-small:400 12px/1.55 var(--font);
   --r-sm:8px;--r-md:12px;--r-lg:16px;--r-pill:999px;
   --top:60px;--panel-l:320px;--panel-r:340px;
   --ease:cubic-bezier(.16,1,.3,1);--d-fast:150ms;--d-base:240ms;
@@ -616,3 +616,5 @@ button.trace__head:hover{background:var(--c-surface-2)}
 .cmp-bar .chip[aria-checked=true]{background:var(--c-ink);color:var(--c-bg);box-shadow:none}
 .cmp-bar__vs{font:var(--t-small);color:var(--c-ink-2)}
 .cmp-bar .text-link{font-size:12px;margin-left:4px}
+/* 审阅对比（不属于产品界面）：data-font=brand 还原为全部使用仓耳渔阳体 */
+:root[data-font=brand]{--font:var(--font-brand)}

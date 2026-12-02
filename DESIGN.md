@@ -214,7 +214,7 @@ components:
 
 ## Typography
 
-用户于 2026-10-25 指定统一使用仓耳渔阳体（Tsanger YuYang），覆盖展馆、杂志的标题、正文与操作文字。共享资源为 `assets/fonts/tsanger-yuyang/`，W01–W05 分别对应 300、400、500、600、700，WOFF2 保留原始 TTF 的完整字形，支持新项目名；回退为 Segoe UI / Microsoft YaHei / system-ui。原型构建将字体内嵌，无运行时字体请求。保留 `font-synthesis:none`，550 等中间请求由浏览器匹配实际字重。
+2026-12-02 起按 [ADR-0022](docs/decisions/0022-brand-font-for-display-system-font-for-text.md)：品牌字体仓耳渔阳体（Tsanger YuYang）只用于标题与展示（大标题、口号、页面标题、方案名与风格名、分区标题、弹层标题、空状态大字），不小于 16px，16–19px 时字重不低于 500；正文、说明、按钮、表单、导航、标签、表格、数值与 Agent 对话用系统字体 `--font-ui`（Windows 微软雅黑 UI、Mac / iOS 苹方）。官网与 H5 用得多，企业工作台只用于页面级标题，平台后台不用。原因：该字体没有 hinting，Windows 普通屏的小字发虚。以下为 2026-10-25 起的历史约定，其中“统一使用”已被覆盖：用户于 2026-10-25 指定统一使用仓耳渔阳体，覆盖展馆、杂志的标题、正文与操作文字。共享资源为 `assets/fonts/tsanger-yuyang/`，W01–W05 分别对应 300、400、500、600、700，WOFF2 保留原始 TTF 的完整字形，支持新项目名；回退为 Segoe UI / Microsoft YaHei / system-ui。原型构建将字体内嵌，无运行时字体请求。保留 `font-synthesis:none`，550 等中间请求由浏览器匹配实际字重。
 
 - 刊页项目名使用 editorial-display；常规桌面四字示例名分两行，后半段酒红。超过八字时使用 36px、1.4 行高、最多三行的长标题分支。
 - 701–1100px 横向布局标题 59px；701px 以上且宽高比不超过 1 的竖向布局标题 43px、1.3 行高；700px 及以下为 35px、1.35 行高，并取消强制换行。
@@ -222,7 +222,7 @@ components:
 - 展馆目录标题沿用 gallery-display，展示页沿用 gallery-showcase / editorial-showcase。杂志展示标题桌面 54px、手机 32px，房间聚焦时隐藏大标题。
 - 字段与工具通常为 11–14px，刊页事实与页脚为 10–11px；这些是组件实际值，不是强制等比字阶。
 
-**The Editorial Production Rule.** 生产统一采用家居杂志布局、字号、留白与仓耳渔阳体；紧凑工具与数值编辑沿用操作字号。两套视觉的对比仅保留在历史原型。
+**The Editorial Production Rule.** 生产统一采用家居杂志布局、字号与留白，标题与展示用仓耳渔阳体、正文与操作用系统字体（ADR-0022）；紧凑工具与数值编辑沿用操作字号。两套视觉的对比仅保留在历史原型。
 
 ## Layout
 

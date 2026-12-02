@@ -12,8 +12,8 @@
   --c-primary:#161514;--c-on-primary:#fff;--c-accent:#9a5b3f;--c-danger:#a23a26;
   --c-stage:#2a2826;--c-on-media:#fff;--c-media-ctl:#16151459;--c-frame:#d9d7d2;
   /* 字体 · 仓耳渔阳体 400 / 500；五级字号 32 / 24 / 18 / 15 / 13 */
-  --font:'Tsanger YuYang','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei',system-ui,sans-serif;
-  --t-display:500 32px/1.28 var(--font);--t-title:500 24px/1.35 var(--font);--t-heading:500 18px/1.45 var(--font);
+  --font-brand:'Tsanger YuYang','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei UI','Microsoft YaHei',system-ui,sans-serif;--font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','HarmonyOS Sans SC','Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',system-ui,sans-serif;--font:var(--font-ui);
+  --t-display:500 32px/1.28 var(--font-brand);--t-title:500 24px/1.35 var(--font-brand);--t-heading:500 18px/1.45 var(--font-brand);
   --t-body:400 15px/1.7 var(--font);--t-label:500 15px/1.4 var(--font);--t-small:400 13px/1.55 var(--font);
   --track-display:-.02em;
   /* 间距 · 4 的倍数 */
@@ -139,11 +139,11 @@ input,textarea{caret-color:var(--c-ink)}
 .field__label{display:block;font:var(--t-small);color:var(--c-ink-2);margin-bottom:var(--s-1)}
 .field__control{display:flex;align-items:center;gap:var(--s-3);min-height:40px}
 .field__prefix{color:var(--c-ink-2);padding-right:var(--s-3);border-right:1px solid var(--c-line)}
-.field input{flex:1;min-width:0;height:40px;font:var(--t-heading);font-weight:400;outline:0;font-variant-numeric:tabular-nums}
+.field input{flex:1;min-width:0;height:40px;font:var(--t-heading);font-weight:400;font-family:var(--font-ui);outline:0;font-variant-numeric:tabular-nums}
 .field textarea{width:100%;font:var(--t-body);outline:0;resize:none;display:block}
 .field__action{flex-shrink:0;height:36px;padding:0 var(--s-3);border-radius:var(--r-pill);background:var(--c-surface-2);font:var(--t-small);font-weight:500;font-variant-numeric:tabular-nums}
-.field--code input{font:var(--t-title);letter-spacing:.32em;text-transform:uppercase}
-.field--code input:placeholder-shown{font:var(--t-heading);font-weight:400;letter-spacing:0;text-transform:none}
+.field--code input{font:var(--t-title);font-family:var(--font-ui);letter-spacing:.32em;text-transform:uppercase}
+.field--code input:placeholder-shown{font:var(--t-heading);font-weight:400;font-family:var(--font-ui);letter-spacing:0;text-transform:none}
 .field__error{margin-top:var(--s-2);font:var(--t-small);color:var(--c-danger)}
 
 /* Alert：中性底，标题写明性质，只给图标上色（准则 C5）。hint 提示可继续 / danger 冲突或错误 / info 说明 */
@@ -362,7 +362,7 @@ button.media-tag[aria-pressed=true]{background:#fff;color:#161514}
 /* 登录 */
 .demo-code{display:flex;justify-content:space-between;align-items:center;gap:var(--s-3);margin-top:var(--s-3);padding:var(--s-3) var(--s-3) var(--s-3) var(--s-4);border-radius:var(--r-lg);background:var(--c-surface-2)}
 .demo-code span{display:block;font:var(--t-small);color:var(--c-ink-2)}
-.demo-code strong{display:block;font:var(--t-title);letter-spacing:.16em;font-variant-numeric:tabular-nums}
+.demo-code strong{display:block;font:var(--t-title);font-family:var(--font-ui);letter-spacing:.16em;font-variant-numeric:tabular-nums}
 
 /* 出图等待：效果图位逐张出现 */
 .renders{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s-2);margin-top:var(--s-6)}

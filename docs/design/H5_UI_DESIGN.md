@@ -26,7 +26,7 @@
 | | `--c-primary` `--c-on-primary` | 主按钮与选中态（浅色近黑、深色近白） |
 | | `--c-ok/-bg` `--c-warn/-bg` `--c-danger/-bg` | 已发布 / 已确认，需协助 / 提示，冲突 / 错误 |
 | | `--c-media-ctl` `--c-on-media` | 效果图上的按钮、标签 |
-| 字体 | `--font` | 仓耳渔阳体，只用 400 / 500（与生产 client.css 一致，原型内嵌约 1.6 MB） |
+| 字体 | `--font-brand` · `--font-ui` · `--font` | 标题类（`--t-display` / `--t-title` / `--t-heading`）用仓耳渔阳体 500，其余与输入框、分享码用系统字体；`--font` 等于 `--font-ui`（ADR-0022） |
 | | `--t-display` 30/1.3 · `--t-title` 22/1.35 · `--t-heading` 17/1.45 · `--t-body` 15/1.7 · `--t-label` 15/1.4·500 · `--t-meta` 13/1.6 · `--t-caption` 12/1.5 | 最小字号 12px；数字用 `.num`（tabular-nums） |
 | 间距 | `--s-1…--s-10`（4 的倍数）· `--gutter` 20px | 区块间距 `--s-8`，标题与内容 `--s-3` |
 | 圆角 | `--r-sm` 10 · `--r-md` 14 · `--r-lg` 20 · `--r-xl` 28 · `--r-pill` | 缩略图 md，卡片 / 分组 lg，弹层与面板 xl，按钮和选项 pill |

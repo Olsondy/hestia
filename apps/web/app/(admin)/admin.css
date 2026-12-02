@@ -1,4 +1,6 @@
 /* Platform console additions on top of the workbench styles, carried over from the admin-console prototype (AM-P). */
+/* ADR-0022: the console is a tool; titles use the system face too, so the brand face is never downloaded here. */
+:root{--font-brand:var(--font-ui)}
 .brand .muted{font-size:13px}
 
 /* 列表：每张表自己的列宽 */

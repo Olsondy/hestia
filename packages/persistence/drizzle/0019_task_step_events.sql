@@ -1,0 +1,2 @@
+ALTER TABLE "task_events" DROP CONSTRAINT "task_events_type_check";--> statement-breakpoint
+ALTER TABLE "task_events" ADD CONSTRAINT "task_events_type_check" CHECK (type = ANY (ARRAY['status'::text, 'text'::text, 'operation'::text, 'usage'::text, 'step'::text]));

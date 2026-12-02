@@ -15,6 +15,7 @@ import { ModelPicker } from './model-picker';
 import { enterpriseModelsOf } from './workbench-settings';
 import { Note, roProps, useWorkbench } from './workbench-app';
 import { Modal } from './workbench-share';
+import { RunBlock, stepsOf, type StepView } from './workbench-process';
 
 // ---------- 工作方案与版本（K06-4） ----------
 const rendering = (v: SchemeVersionView) => !!v.render && ['queued', 'running', 'retry_wait'].includes(v.render.status);
@@ -67,8 +68,10 @@ function linesOf(turns: TaskView[], live: string): Line[] {
       { key: `${task.id}-a`, role: 'ai' as const, text: newest ? live : '', task, current: newest }];
   });
 }
-export function AgentPanel({ lead, shown, onClose, onShow, onAdopt }: { lead: LeadView; shown: Shown | undefined; onClose: () => void;
-  onShow: (versionId: string) => void; onAdopt: (versionId: string) => void }) {
+/** What the canvas needs from a running turn (K06-3): whether it runs, its current step and how many steps so far. */
+export type Process = { running: boolean; step: StepView | null; count: number };
+export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, onFocus }: { lead: LeadView; shown: Shown | undefined; onClose: () => void;
+  onShow: (versionId: string) => void; onAdopt: (versionId: string) => void; onProcess: (process: Process) => void; onFocus: (step: StepView, version: number | null) => void }) {
   const { workspace, base } = useWorkbench(), queries = useQueryClient(), project = lead.projectId;
   const leadBase = `/api/workspaces/${workspace.id}/leads/${lead.id}`;
   const conversation = useConversation(lead);
@@ -96,7 +99,7 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt }: { lead: Le
         if (event.type === 'status') refresh();
       } catch { /* a malformed frame is skipped; the next status refetch corrects the view */ }
     };
-    for (const type of ['status', 'text', 'operation', 'usage']) source.addEventListener(type, receive);
+    for (const type of ['status', 'text', 'operation', 'usage', 'step']) source.addEventListener(type, receive);
     source.onerror = () => { if (settled) source.close(); };
     return () => source.close();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -106,6 +109,14 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt }: { lead: Le
     && (typeof e.data.generation !== 'number' || e.data.generation === latest?.generation) && (typeof e.data.intentVersion !== 'number' || e.data.intentVersion === intent))
     .reduce((all, e) => e.data.completeReply ? String(e.data.text) : all + String(e.data.text), '');
   const lines = linesOf(turns, live);
+  // K06-3: the current turn's design process; the canvas follows its current step.
+  const steps = stepsOf(events, latest?.generation), running = busy(latest), lastStep = steps.at(-1) ?? null;
+  useEffect(() => { onProcess({ running, step: lastStep, count: steps.length }); },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [running, steps.length, lastStep?.seq, latestId]);
+  useEffect(() => () => onProcess({ running: false, step: null, count: 0 }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []);
   useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }); }, [lines.length, live]);
 
   const send = useMutation({
@@ -121,12 +132,14 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt }: { lead: Le
     onSuccess: () => { attempt.current = null; setText(''); refresh(); setSubscription(n => n + 1); },
     onError: error => { if (error instanceof ClientError && error.code === 'REVISION_CONFLICT') { attempt.current = null; void queries.invalidateQueries({ queryKey: ['leads', workspace.id] }); } },
   });
+  // Stopping cancels the turn: nothing it drafted is saved, the scheme stays as it was.
+  const stop = useMutation({ mutationFn: () => post(`/api/projects/${project}/tasks/${latestId}/cancel`, {}), onSuccess: refresh });
   const restart = useMutation({
     mutationFn: () => post<{ conversation: LeadConversationView }>(`${leadBase}/conversation/new`, { operationId: operationId() }).then(r => r.conversation),
     onSuccess: next => { queries.setQueryData(conversationKey(lead.id), next); send.reset(); setText(''); },
   });
   const uncertain = send.error instanceof ClientError && (send.error.code === 'NETWORK_ERROR' || send.error.status >= 500);
-  const ro = !!workspace.support, running = busy(latest) || send.isPending, off = ro || running || block === 'none' || block === 'quota';
+  const ro = !!workspace.support, sending = running || send.isPending, off = ro || sending || block === 'none' || block === 'quota';
   const submit = (event: FormEvent | null, value = text) => { event?.preventDefault(); const message = value.trim(); if (!message || off) return; if (value !== text) attempt.current = null; send.mutate(message); };
   const modelName = (task: TaskView) => { const id = (task.conversation as { configuration?: { model?: string } } | undefined)?.configuration?.model;
     return models.data?.models.find(m => m.modelId === id)?.name ?? id ?? null; };
@@ -138,7 +151,7 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt }: { lead: Le
       <p className="muted">基于「{startingPoint}」· 改了方案自动存为新版本</p></div>
       <span className="float__acts">
         {!ro && <button className="icon-btn" onClick={() => { restart.reset(); setAsking(true); }} aria-label="开始新对话" title="开始新对话"
-          disabled={!turns.length || running}><Icon name="plus" size={16}/></button>}
+          disabled={!turns.length || sending}><Icon name="plus" size={16}/></button>}
         <button className="icon-btn" onClick={onClose} aria-label="收起 Agent 助手"><Icon name="close" size={16}/></button></span></header>
     <div className="float__body chat" ref={log} aria-live="polite">
       {conversation.isPending ? <p className="muted small">正在读取对话…</p>
@@ -146,8 +159,8 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt }: { lead: Le
           : !lines.length && block !== 'none' && <p className="agent-intro">说出客户的要求，Agent 在企业石材库与软装目录内出整体方案（硬装 + 软装）。改了方案就存为工作方案的新版本，客户看不到，由你决定采用哪一版。</p>}
       {lines.map(line => line.role === 'me' ? <div key={line.key} className="msg msg--me">{line.text}</div>
         : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} version={versionOf(line.task?.conversation?.outcome?.version?.id)}
-          adopted={adopted} ro={ro} onShow={onShow} onAdopt={onAdopt}/>)}
-      {ro && <Note kind="info" title="平台支持 · 只读">可以查看对话与方案版本，不能发送消息、采用或发布。</Note>}
+          adopted={adopted} ro={ro} onShow={onShow} onAdopt={onAdopt} steps={line.current ? steps : []} latestN={versions.at(-1)?.n ?? null} onFocus={onFocus}/>)}
+      {ro && <Note kind="info" title="平台支持 · 只读">可以查看对话、设计过程与方案版本，不能发送消息、停止、采用或发布。</Note>}
       {block === 'none' && <Note kind="hint" title="未开通">本企业还没有可用的模型，Agent 暂时不能出方案，不会模拟结果。{ro ? '模型在平台后台分配。' : workspace.role === 'admin'
         ? <>可在<Link className="text-link" href={`${base}/settings/models`}>企业设置</Link>里启用模型；没有可启用的模型时请联系我方开通。</> : '请联系企业管理员。'}</Note>}
       {block === 'quota' && <Note kind="hint" title="本月额度已用完">新的请求不会发出；已有版本与方案不受影响。{workspace.role === 'admin' ? '需要增加额度请联系我方。' : '请联系企业管理员。'}</Note>}
@@ -162,7 +175,8 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt }: { lead: Le
           placeholder={shown?.version ? `基于 v${shown.version.n} 继续调整…` : '描述客户的要求，例如：客厅大气一点，整体浅色'}
           onChange={e => { setText(e.target.value); attempt.current = null; send.reset(); }}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e); }}/>
-        <button className="btn btn--primary btn--icon" type="submit" aria-label={uncertain ? '重试同一条消息' : '发送'} disabled={off || !text.trim()}><Icon name="send" size={16} strokeWidth={1.6}/></button>
+        {running ? <button className="btn btn--secondary agent-stop" type="button" disabled={ro || stop.isPending} {...roProps(ro)} onClick={() => stop.mutate()}>{stop.isPending ? '正在停止…' : '停止'}</button>
+          : <button className="btn btn--primary btn--icon" type="submit" aria-label={uncertain ? '重试同一条消息' : '发送'} disabled={off || !text.trim()}><Icon name="send" size={16} strokeWidth={1.6}/></button>}
       </form>
     </div>
     <Modal open={asking} onClose={() => setAsking(false)} label="开始新对话">{asking && <>
@@ -175,14 +189,18 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt }: { lead: Le
   </aside>;
 }
 
-function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt }: { line: Line; model: string | null; version: SchemeVersionView | undefined;
-  adopted: { n: number } | null; ro: boolean; onShow: (id: string) => void; onAdopt: (id: string) => void }) {
+function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, latestN, onFocus }: { line: Line; model: string | null; version: SchemeVersionView | undefined;
+  adopted: { n: number } | null; ro: boolean; onShow: (id: string) => void; onAdopt: (id: string) => void; steps: StepView[]; latestN: number | null;
+  onFocus: (step: StepView, version: number | null) => void }) {
   const task = line.task, outcome = task?.conversation?.outcome, conflicts = outcome?.schemeIssues?.filter(i => i.severity === 'conflict') ?? [];
   if (!task) return line.text ? <div className="msg msg--ai"><p>{line.text}</p></div> : null;
   const phase = busy(task) ? task.status === 'queued' ? '已接收，正在排队' : task.status === 'retry_wait' ? '处理中断，正在恢复' : phaseText[task.conversation?.phase ?? 'accepted'] : null;
-  return <div className="msg msg--ai">
+  const running = busy(task), stopped = task.status === 'cancelled';
+  return <div className={`msg msg--ai${steps.length || running ? ' msg--run' : ''}`}>
+    <RunBlock steps={steps} running={running} phase={phase} stopped={stopped} version={version?.n ?? null} onFocus={step => onFocus(step, version?.n ?? null)}/>
     {line.text && <p className="msg__text">{line.text}</p>}
-    {phase && <ol className="steps"><li className="now">{phase}</li></ol>}
+    {phase && !steps.length && !running && <ol className="steps"><li className="now">{phase}</li></ol>}
+    {stopped && <p className="msg__version">已停止：方案没有改变{latestN ? `，仍是 v${latestN}` : ''}。</p>}
     {outcome && outcome.kind !== 'scheme_version' && (outcome.kind === 'no_change' || !line.text) && !line.text.includes(outcome.message) && <p>{outcome.message}</p>}
     {version && <p className="msg__version"><b>v{version.n}</b>{diffLine(version.diff) ? ` · ${diffLine(version.diff)}` : ''}</p>}
     {conflicts.length > 0 && <ul className="issues">{conflicts.slice(0, 5).map((issue, i) => <li key={i}>{issue.message}</li>)}</ul>}

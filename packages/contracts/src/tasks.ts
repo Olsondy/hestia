@@ -81,6 +81,6 @@ export type TaskView = {
   eventsCursor: number; error: TaskError | null; createdAt: string; updatedAt: string;
 };
 export type TaskEvent = {
-  seq: number; taskId: string; type: 'status' | 'text' | 'operation' | 'usage';
+  seq: number; taskId: string; type: 'status' | 'text' | 'operation' | 'usage' | 'step';
   data: Record<string, unknown>; createdAt: string;
 };

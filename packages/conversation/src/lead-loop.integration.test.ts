@@ -12,7 +12,7 @@ import { addSoftStyles } from '../../soft-styles/src/catalog';
 import { demoSoftStyles } from '../../soft-styles/src/demo-styles';
 import { initializeRenderQueue } from '../../renders/src/queue';
 import { initializeQueue } from '../../tasks/src/queue';
-import { createTask, getTask } from '../../tasks/src/service';
+import { createTask, getTask, readTaskEvents } from '../../tasks/src/service';
 import { runTask } from '../../tasks/src/runner';
 import { createService, enableModel, updateModel } from '../../model-registry/src/service';
 import { updateEnterprise } from '../../model-registry/src/grants';
@@ -114,6 +114,12 @@ test('the tools run in order; a refused call goes back to the model, which corre
   // Only the enterprise tools are offered; the stone catalog arrives through search_stones, not the prompt.
   assert.deepEqual(fake.requests[sent].tools!.map(t => t.function.name).sort(), ['check_scheme', 'choose_stones', 'search_stones', 'set_soft_style', 'set_tiling', 'understand']);
   assert.equal(promptOf(fake.requests[sent]).lead.stones, undefined);
+  // K06-3: the design process replays from the start, in order, one step per tool call plus the render.
+  const replay = (await readTaskEvents(member, lead.projectId, task.id, 0)).events.filter(e => e.type === 'step');
+  assert.deepEqual(replay.map(e => `${e.data.kind}:${e.data.status}`), ['understand:done', 'select:done', 'select:done', 'tile:rejected', 'tile:done', 'furnish:done', 'check:done', 'render:done']);
+  assert.deepEqual(replay[4].data.finishIds, ['finish-f1-living-floor']);
+  assert.match(String(replay[3].data.summary), /没有写入/);
+  assert.deepEqual((replay[2].data.picks as { mark: string }[]).map(p => p.mark), ['ok', 'no']);
   const [version] = (await readLeadConversation(member, workspaceId, lead.id))!.versions;
   assert.deepEqual([version.id, version.n, version.name, version.surfaceDesign.tilings[0].tile.length], [task.conversation!.outcome!.version!.id, 1, '白色大气', 1.2]);
 });

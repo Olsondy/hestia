@@ -1,10 +1,10 @@
 'use client';
 // 线索列表与线索详情（W02），按定稿原型 P02 实现。数据来自线索接口（D06–D08、S02）；成员看到完整手机号，列表中脱敏。
 // 详情是方案画面铺满、左侧面板悬浮；审核发布（W03）、分享管理（W04）与右侧 Agent 助手（W07）在同一画面。
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { followStatusNames, followStatuses, type FinishSchemeView, type FollowStatus, type LeadView, type RequestFinishView } from '../../../../packages/contracts/src/finish-requests';
+import { followStatusNames, followStatuses, type ClientCatalogView, type FinishSchemeView, type FollowStatus, type LeadView, type RequestFinishView } from '../../../../packages/contracts/src/finish-requests';
 import { ClientError, get, maskPhone, operationId, post } from '../client/client-api';
 import { Icon, type IconName } from '../client/client-icons';
 import { finishLine, letter } from '../client/client-request';
@@ -13,7 +13,8 @@ import { SchemeViewer } from '../client/scheme-viewer';
 import type { SceneSnapshot } from '../client/client-api';
 import { actionsOf, ago, leadsOf, Note, Shell, tidy, useWorkbench, who, roProps } from './workbench-app';
 import { Modal, ShareDialog, useBindingActions } from './workbench-share';
-import { AgentPanel, asScheme, labelOf, letterOf, useConversation, useSchemeActions, type Shown } from './workbench-agent';
+import { AgentPanel, asScheme, labelOf, letterOf, useConversation, useSchemeActions, type Process, type Shown } from './workbench-agent';
+import { BusyLayer, FocusCard, type Focus, type StepView } from './workbench-process';
 
 // ---------- 共用 ----------
 type Stage = 'review' | 'published' | 'confirmed';
@@ -192,9 +193,32 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
     : a.contact ? <><span className="hint">客户请求联系{lastPreferred(lead) ? `，方便时间：${lastPreferred(lead)}` : ''}。回电后标记，线索会移出「今日」的请求联系。</span>
     <button className="btn btn--primary btn--grow" disabled={ro || follow.isPending} {...roProps(ro)} onClick={() => follow.mutate('contacted')}>已回电，标记为已联系</button></> : null;
   const showAgent = agent && !agentBlocked;
+  // K06-3: while the Agent works the stage gets a busy layer, and (unless the member took over) follows its current step's floor.
+  const { slug } = useWorkbench();
+  const catalog = useQuery({ queryKey: ['catalog', slug], queryFn: () => get<{ catalog: ClientCatalogView }>(`/api/client/${encodeURIComponent(slug)}/catalog`).then(r => r.catalog), staleTime: 5 * 60_000 });
+  const [process, setProcess] = useState<Process>({ running: false, step: null, count: 0 });
+  const [focus, setFocus] = useState<Focus | null>(null), [following, setFollowing] = useState(true);
+  const levelOfFinish = (id: string | undefined) => lead.finishes.find(f => f.id === id)?.levelId ?? '';
+  useEffect(() => { if (process.running) setFollowing(true); else setFocus(current => current?.live ? null : current); }, [process.running]);
+  useEffect(() => {
+    const step = process.step;
+    if (!process.running || !step) return;
+    setFocus({ finishIds: step.finishIds, title: step.title, summary: step.summary, live: true });
+    if (following && step.finishIds.length && levelOfFinish(step.finishIds[0])) setLevel(levelOfFinish(step.finishIds[0]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [process.step?.seq, process.running]);
+  const takeOver = () => { if (process.running) setFollowing(false); };
+  const lookBack = (step: StepView, n: number | null) => {
+    const found = n ? versions.find(item => item.n === n) : undefined;
+    if (found) showVersion(found.id);
+    if (step.finishIds.length && levelOfFinish(step.finishIds[0])) setLevel(levelOfFinish(step.finishIds[0]));
+    setFocus({ finishIds: step.finishIds, title: step.title, summary: step.summary, live: process.running });
+  };
 
   return <Shell nav="leads"><section className={`canvas${left ? ' has-left' : ''}${showAgent ? ' has-right' : ''}`}>
-    <div className="stage">{media}</div>
+    <div className="stage">{media}{process.running && <BusyLayer step={process.step} count={process.count}/>}</div>
+    {focus && <FocusCard focus={focus} levelName={levelName} levelId={level} plan={catalog.data?.demoVilla.plan} planFinishes={catalog.data?.demoVilla.finishes ?? []}
+      following={following} onFollow={() => { setFollowing(true); const id = process.step?.finishIds[0]; if (levelOfFinish(id)) setLevel(levelOfFinish(id)); }} onClose={() => setFocus(null)}/>}
     <div className="caption"><b>{scheme ? v ? `工作方案 v${v.n}${history ? '（历史版本）' : ''} · ${scheme.name}` : `方案 ${labelOf(scheme)} · ${scheme.name}` : '还没有方案'}</b>
       {scheme && <span>{hidden ? v ? `客户不可见${adopted?.n === v.n ? ` · 已采用为方案 ${adoptedLetter}` : ''}` : '待审 · 客户不可见' : `修订 ${scheme.revision}${scheme.id === confirmedId ? (reconfirm ? ' · 确认后又调整过' : ' · 客户已确认') : ''}`} · {view === 'image' ? '效果图示意' : view === 'plan' ? '平面图 · 拖动平移' : '拖动旋转'}</span>}
       {scheme && <SchemeInfo scheme={scheme} title={`${labelOf(scheme)} · ${scheme.name}`} className="caption__info"/>}</div>
@@ -209,7 +233,7 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
         : tab === 'client' ? <ClientTab lead={lead} follow={follow}/> : <ShareTab lead={lead} onShare={() => setSharing(true)}/>}</div>
       {foot && <footer className="float__foot">{foot}</footer>}
     </aside>}
-    {showAgent && <AgentPanel lead={lead} shown={scheme} onClose={() => setAgent(false)} onShow={showVersion} onAdopt={adopt}/>}
+    {showAgent && <AgentPanel lead={lead} shown={scheme} onClose={() => setAgent(false)} onShow={showVersion} onAdopt={adopt} onProcess={setProcess} onFocus={lookBack}/>}
     <ShareDialog lead={lead} open={sharing} onClose={() => setSharing(false)}/>
     <Modal open={!!ask} onClose={() => setAsk(null)} label={ask?.title ?? '确认'}>{ask && <>
       <h2>{ask.title}</h2><p>{ask.text}</p>
@@ -219,11 +243,11 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
     <div className="toolbar" role="toolbar" aria-label="画面">
       <button className="tool" aria-pressed={left} onClick={toggleLeft} aria-label={left ? '收起方案面板' : '打开方案面板'}><Icon name="panel" size={18} strokeWidth={1.6}/></button>
       {levels.length > 1 && <><span className="toolbar__sep"/><div className="segmented segmented--bare" role="group" aria-label="楼层">{levels.map(([key, name]) =>
-        <button key={key} aria-pressed={level === key} onClick={() => setLevel(key)}>{name}</button>)}</div></>}
+        <button key={key} aria-pressed={level === key} onClick={() => { setLevel(key); takeOver(); }}>{name}</button>)}</div></>}
       {scheme && <><span className="toolbar__sep"/><div className="segmented segmented--bare" role="group" aria-label="查看方式">
-        <button aria-pressed={view === 'image'} onClick={() => setView('image')}><Icon name="image" size={15} strokeWidth={1.6}/>效果图</button>
-        <button aria-pressed={view === '3d'} onClick={() => setView('3d')} disabled={!scheme.render}><Icon name="cube" size={15} strokeWidth={1.6}/>3D</button>
-        <button aria-pressed={view === 'plan'} onClick={() => setView('plan')} disabled={!scheme.render}><Icon name="plan" size={15} strokeWidth={1.6}/>平面图</button></div></>}
+        <button aria-pressed={view === 'image'} onClick={() => { setView('image'); takeOver(); }}><Icon name="image" size={15} strokeWidth={1.6}/>效果图</button>
+        <button aria-pressed={view === '3d'} onClick={() => { setView('3d'); takeOver(); }} disabled={!scheme.render}><Icon name="cube" size={15} strokeWidth={1.6}/>3D</button>
+        <button aria-pressed={view === 'plan'} onClick={() => { setView('plan'); takeOver(); }} disabled={!scheme.render}><Icon name="plan" size={15} strokeWidth={1.6}/>平面图</button></div></>}
       {v && latestN > 1 && <><span className="toolbar__sep"/><div className="segmented segmented--bare" role="radiogroup" aria-label="版本">{versions.slice(-5).map(item =>
         <button key={item.id} role="radio" aria-checked={item.n === v.n} aria-pressed={item.n === v.n} onClick={() => setVer(item.n === latestN ? null : item.n)}
           title={adopted?.n === item.n ? `已采用为方案 ${adoptedLetter}` : undefined}>v{item.n}{adopted?.n === item.n && <i className="ver-dot" aria-label="已采用"/>}</button>)}</div></>}

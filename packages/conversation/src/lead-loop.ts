@@ -18,7 +18,7 @@ import { recentTurns } from './thread';
 import { reserveQueued, workspaceConfiguration } from './quota';
 import { selectModelProfile } from './profile';
 import { MODEL_MAX_OUTPUT_TOKENS, MODEL_TIMEOUT_MS } from './model';
-import { changedScheme, draftDecision, emptyDraft, executeLeadTool, foldDraft, LEAD_TOOL_CONTRACT_VERSION, leadTools, type LeadDraft, type LeadWorld } from './lead-tools';
+import { changedScheme, designStep, draftDecision, emptyDraft, executeLeadTool, foldDraft, LEAD_TOOL_CONTRACT_VERSION, leadTools, type LeadDraft, type LeadWorld } from './lead-tools';
 import { LEAD_INSTRUCTIONS_VERSION, leadInstructions, leadMessages, leadPrompt, type ModelOutput, type ToolCall } from './lead-context';
 export { LEAD_INSTRUCTIONS_VERSION, leadMessages, leadPrompt } from './lead-context';
 
@@ -198,6 +198,9 @@ async function runTool(claim: TaskClaim, modelSeq: number, seq: number, call: To
       await tx.update(designTasks).set({ conversation: task.conversation }).where(eq(designTasks.id, claim.taskId));
     }
     await appendEvent(client, claim.taskId, 'status', { status: 'running', phase: 'using_tools', tool: call.toolName, result: result.status, generation: claim.generation, intentVersion: intentOf(task) });
+    // K06-3: the business step members see, saved with the call record so the process replays in order after a reconnect.
+    const step = designStep(call.toolName, call.input, result, world);
+    if (step) await appendEvent(client, claim.taskId, 'step', { ...step, seq, elapsedMs: Math.round(performance.now() - started), generation: claim.generation, intentVersion: intentOf(task) });
   });
 }
 
@@ -227,6 +230,8 @@ async function finishLeadTurn(claim: TaskClaim, world: TurnWorld, steps: Step[],
       const result = await saveVersionInTransaction(client, { conversationId: row.conversation_id!, projectId: row.project_id, taskId: row.id, actorId: row.actor_id,
         base: conversation.base ?? null, baseDesign: world.baseDesign, baseRevision: row.expected_revision, decision });
       await fenced(client, claim);
+      if (result.status === 'version') await appendEvent(client, row.id, 'step', { kind: 'render', title: '出图', summary: `v${result.n} · 效果图已排队`, status: 'done',
+        finishIds: [], points: [], version: result.n, seq: steps.length + 1, elapsedMs: 0, generation: claim.generation, intentVersion: intentOf(row) });
       if (result.status === 'version') outcome = { kind: 'scheme_version', message: `已生成 v${result.n}，正在出图；客户看不到，采用后才会成为待审方案。`,
         version: { id: result.id, n: result.n }, schemeIssues: result.issues };
       else if (result.status === 'same') outcome = { kind: 'no_change', message: conclusion = `结果和 ${result.label} 相同，没有生成新版本。` };

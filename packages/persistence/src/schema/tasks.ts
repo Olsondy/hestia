@@ -123,5 +123,5 @@ export const taskEvents = pgTable("task_events", {
 			name: "task_events_task_id_fkey"
 		}).onDelete("cascade"),
 	primaryKey({ columns: [table.taskId, table.seq], name: "task_events_pkey"}),
-	check("task_events_type_check", sql`type = ANY (ARRAY['status'::text, 'text'::text, 'operation'::text, 'usage'::text])`),
+	check("task_events_type_check", sql`type = ANY (ARRAY['status'::text, 'text'::text, 'operation'::text, 'usage'::text, 'step'::text])`),
 ]);

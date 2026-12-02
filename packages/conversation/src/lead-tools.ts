@@ -150,3 +150,46 @@ export function executeLeadTool(name: string, input: unknown, world: LeadWorld, 
     }
   }
 }
+
+/**
+ * K06-3 (ADR-0020): one design-process step per tool call, as members see it — what was done, to which finishes, why.
+ * Searching and choosing stones are both 「选石材」; the panel shows consecutive ones as one step.
+ */
+export type DesignStep = { kind: 'understand' | 'select' | 'tile' | 'furnish' | 'check' | 'render'; title: string; summary: string; status: 'done' | 'rejected';
+  finishIds: string[]; points: string[]; picks?: { mark: 'ok' | 'no'; stoneId?: string; name: string; reason: string }[]; tiling?: TilingGroup; softStyleId?: string; version?: number };
+const patternNames: Record<TilingGroup['pattern'], string> = { straight: '直铺', 'running-bond': '工字铺', herringbone: '人字铺', diagonal: '斜铺' };
+const plainName = (world: LeadWorld, id: string) => (world.stones.find(stone => stone.id === id)?.name ?? id).replace(/（示意）$/, '');
+const groupLine = (world: LeadWorld, group: TilingGroup) => `${plainName(world, group.stoneId)} ${group.tile.lengthMm}×${group.tile.widthMm} ${patternNames[group.pattern]}`
+  + (group.border ? ` + ${plainName(world, group.border.stoneId)}波打线` : '');
+const finishNames = (world: LeadWorld, ids: string[]) => ids.map(id => world.state.fixedFacts.finishes?.find(f => f.id === id)?.name ?? id).join('、');
+
+export function designStep(name: string, input: unknown, outcome: ToolOutcome, world: LeadWorld): DesignStep | null {
+  const ok = outcome.status === 'ok', status = ok ? 'done' as const : 'rejected' as const;
+  const issues = (outcome.output.issues ?? []) as SchemeCandidateIssue[], why = issues[0]?.message ?? String(outcome.output.error ?? '');
+  const parsed = name in leadToolSchemas ? leadToolSchemas[name as LeadToolName].safeParse(input) : null;
+  if (!parsed?.success) return null;
+  const value = parsed.data as Record<string, unknown>;
+  switch (name as LeadToolName) {
+    case 'understand': { const v = value as z.infer<typeof leadToolSchemas.understand>;
+      return { kind: 'understand', title: '理解要求', summary: v.summary, status, finishIds: v.finishIds ?? [], points: v.requirements }; }
+    case 'search_stones': { const v = value as z.infer<typeof leadToolSchemas.search_stones>, found = (outcome.output.stones ?? []) as unknown[];
+      return { kind: 'select', title: '选石材', status, finishIds: [], points: [],
+        summary: outcome.output.exact === false ? `目录里没有「${v.query}」` : `${v.query ? `「${v.query}」` : '在用石材'} · ${found.length} 种` }; }
+    case 'choose_stones': { const v = value as z.infer<typeof leadToolSchemas.choose_stones>;
+      return { kind: 'select', title: '选石材', status, finishIds: [], points: ok ? [] : [why],
+        summary: ok ? `选用 ${v.chosen.map(item => plainName(world, item.stoneId)).join('、')}` : `未通过 · ${why}`,
+        picks: [...v.chosen.map(item => ({ mark: 'ok' as const, stoneId: item.stoneId, name: plainName(world, item.stoneId), reason: item.reason })),
+          ...v.rejected.map(item => ({ mark: 'no' as const, name: item.name, reason: item.reason }))] }; }
+    case 'set_tiling': { const v = value as TilingGroup;
+      return { kind: 'tile', title: '铺贴', status, finishIds: v.finishIds, points: ok ? (outcome.output.hints ?? []) as string[] : issues.map(issue => issue.message),
+        summary: `${finishNames(world, v.finishIds)} · ${ok ? groupLine(world, v) : `没有写入：${why}`}`, ...(ok ? { tiling: v } : {}) }; }
+    case 'set_soft_style': { const v = value as z.infer<typeof leadToolSchemas.set_soft_style>;
+      const style = world.styles.find(item => item.id === v.softStyleId);
+      return { kind: 'furnish', title: '软装', status, finishIds: [], points: ok ? [] : [why], summary: ok ? style?.name ?? v.softStyleId : `未通过 · ${why}`,
+        ...(ok ? { softStyleId: v.softStyleId } : {}) }; }
+    case 'check_scheme': { const hints = (outcome.output.hints ?? []) as string[];
+      return { kind: 'check', title: '校验', status, points: ok ? hints : issues.map(issue => issue.message),
+        finishIds: [...new Set(issues.flatMap(issue => issue.objectId && world.state.fixedFacts.finishes?.some(f => f.id === issue.objectId) ? [issue.objectId] : []))],
+        summary: ok ? `通过${hints.length ? ` · ${hints.length} 处提示` : ''}` : `未通过 · ${why}` }; }
+  }
+}

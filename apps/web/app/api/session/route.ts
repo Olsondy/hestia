@@ -14,8 +14,9 @@ export async function GET(request: Request) {
     // Phone-verified customers have no e-mail; the client shows the masked number they signed in with.
     const phone = (await pool.query<{ phone_number: string | null }>('SELECT phone_number FROM hestia_auth_user WHERE id=$1', [session.user.id])).rows[0]?.phone_number ?? null;
     // ADR-0018: accounts with console rights get its address, so the workbench can link to model settings there.
-    const host = adminHost(), level = host ? await platformAdminOf(session.user.id) : null;
+    // Same scheme and port as the deployment's auth origin (a local dev port included); production uses default ports.
+    const host = adminHost(), level = host ? await platformAdminOf(session.user.id) : null, { protocol, port } = new URL(authOrigin);
     return { user: { id: session.user.id, name: session.user.name, email: session.user.email, phoneNumber: phone }, ...(access.support ? { support: true } : {}),
-      ...(level && host ? { console: { level, origin: `${new URL(authOrigin).protocol}//${host}` } } : {}) };
+      ...(level && host ? { console: { level, origin: `${protocol}//${host}${port ? `:${port}` : ''}` } } : {}) };
   });
 }

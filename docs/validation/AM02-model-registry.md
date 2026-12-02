@@ -30,8 +30,18 @@
 
 接入检查（本机假服务）：表现正常的模型逐项通过、协议样本 3/3、状态“已准入”，任务与检查记录同事务入队，重复执行已结束的检查不改变结果；从不调用工具的模型在“工具调用”项未通过并给出原因；检查中修改服务地址，结果作废、模型回到“需重新检查”。
 
+## 浏览器检查与多模型
+
+2026-12-02，用户授权，在 ego lite 中检查：工作树 `.worktree/am-acceptance` 的开发服务器（端口 3001，代码同 `main` 502f9ed），队列任务由本机常驻 Worker 处理；超级管理员 `consultant@demo-home.example` 同时是演示企业甲（`a.localhost`）的管理员。
+
+- **服务列表**：「本机 Magpie（验收）」测试连通正常（14 ms）。
+- **服务管理**：「重新获取」从网关拿到 36 个模型 ID（上次 11-26 为 34 个）；启用 `deepseek/deepseek-flash` 与 `claude/claude-sonnet-5-5`，两者出现在已启用列表，状态“待检查”。
+- **模型设置与接入检查**：填写显示名称、说明、最大输出 8192 与单价（验收占位：Flash 输入 1 / 输出 4 元，Sonnet 3 / 15 元每百万 token，不是供应商报价），保存后运行接入检查，由常驻 Worker 消费 `hestia-model-check` 队列，几秒内出结果：
+  - DeepSeek Flash：连通、流式、工具调用、工具参数流式、Hestia 协议样本 3/3、返回用量全部通过，已准入。
+  - Claude Sonnet 5.5：协议样本 2/3，“截断的回复没有被拒绝”，未准入，分配页显示“检查未通过，不能分配”。直接请求网关复核：`max_tokens: 1` 时 Flash 返回 `finish_reason: length`、1 个 token；Sonnet 返回 `stop`、332 个 token，即这条网关线路忽略输出上限。检查按设计拦下了无法控制输出长度的模型，不是 Hestia 的问题。
+- **多模型使用**：Flash 分配给演示企业甲、企业管理员启用后，成员在 Agent 面板的模型选择里看到两个模型，选 Flash 发出一轮要求，调用记录为 Flash（输入 4686 / 输出 1300 token，按当时单价折算 1 分），企业与后台用量都按模型分开统计（见 `AM04-usage.md`、`AM05-model-selection.md`）。
+- 1100：模型设置页没有横向溢出。
+
 ## 未验证
 
-- **真实模型**：2026-11-26 Chat Completions 协议经本机 Magpie 网关接入检查准入（`toolStream` 未过，不阻断），见 `K03-enterprise-agent.md`「真实模型验收」；Responses 与 Anthropic Messages 协议尚未用真实服务检查。
-- **浏览器**：模型服务列表、服务管理与模型设置 1440 的浏览器检查未做（浏览器自动化需用户同意）；本机 3000 端口已有开发服务器在运行，未另起服务做页面冒烟。
-- 任务 Worker 进程内消费 `hestia-model-check` 队列未在常驻 Worker 中实测，检查逻辑由测试直接调用 `runCheck` 验证。
+- **真实模型**：只验证了 Chat Completions 协议（Magpie 网关）；Responses 与 Anthropic Messages 协议没有可用的真实服务，未验证。

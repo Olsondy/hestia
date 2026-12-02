@@ -1,5 +1,8 @@
 /* 平台管理后台原型（AM-P）：在企业工作台样式（tokens、组件）之上，只补后台特有的版式。 */
 
+/* ADR-0022：后台全部用系统字体，不加载品牌字体 */
+:root{--font-brand:var(--font-ui)}
+
 /* 登录：后台不面向客户，不铺效果图，一块面板居中 */
 .auth--plain{display:grid;place-items:center;background:var(--c-bg)}
 .auth--plain .panel{position:static;transform:none;width:400px}

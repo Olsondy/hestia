@@ -38,6 +38,19 @@ before(async () => {
         { id: 'c', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [], usage: { prompt_tokens: 120, completion_tokens: 30, total_tokens: 150 } },
       ]));
     }
+    if (path === '/nocap/v1/chat/completions') {
+      // A gateway that drops max_tokens: it answers in full and reports a normal finish.
+      const chunk = (delta: unknown, finish: string | null = null) => ({ id: 'n', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] });
+      if (!(seen.at(-1)!.body as { stream?: boolean }).stream) return json(200, { id: 'n', object: 'chat.completion', created: 1, model: 'm',
+        choices: [{ index: 0, message: { role: 'assistant', content: '客厅朝南，白天采光充足。'.repeat(20) }, finish_reason: 'stop' }], usage: { prompt_tokens: 20, completion_tokens: 400, total_tokens: 420 } });
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      return res.end(sse([
+        ...Array.from({ length: 30 }, () => chunk({ content: '客厅朝南，白天采光充足。' })),
+        chunk({ tool_calls: [{ index: 0, id: 'call_n', type: 'function', function: { name: 'resolve_turn', arguments: '{"reply":"ok"}' } }] }),
+        chunk({}, 'tool_calls'),
+        { id: 'n', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [], usage: { prompt_tokens: 20, completion_tokens: 400, total_tokens: 420 } },
+      ]));
+    }
     if (path === '/resp/v1/responses') return json(200, { id: 'resp_1', object: 'response', created_at: 1, model: 'm', status: 'completed', error: null, incomplete_details: null,
       output: [{ type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'resolve_turn', arguments: '{"reply":"ok"}', status: 'completed' }],
       usage: { input_tokens: 90, output_tokens: 12, total_tokens: 102, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } });
@@ -74,6 +87,22 @@ test('chat completions: compat switches shape the request; streamed tool argumen
   await streamText({ ...off, prompt: 'x', maxOutputTokens: 100, maxRetries: 0 }).consumeStream();
   const second = last('/chat/v1/chat/completions').body!;
   assert.deepEqual([second.max_tokens, second.enable_thinking, second.stream_options], [100, false, undefined]);
+});
+
+test('output cap: a service that ignores max_tokens is cut off and reported as truncated', async () => {
+  const { model, providerOptions } = modelFor(creds('/nocap/v1', 'chat', chatCompat), 'gateway-model', { thinking: 'unset' });
+  const streamed = streamText({ model, providerOptions, prompt: 'x', tools: resolveTool, maxOutputTokens: 8, maxRetries: 0 });
+  let text = '';
+  for await (const part of streamed.fullStream) if (part.type === 'text-delta') text += part.text;
+  assert.equal(await streamed.finishReason, 'length', 'a runaway stream finishes as truncated');
+  assert.deepEqual(await streamed.toolCalls, [], 'no tool call gets through a cut');
+  assert.ok([...text].length <= 8 * 2 + 12, `stream stops near the cap (${[...text].length} characters)`);
+
+  const generated = await generateText({ model, providerOptions, prompt: 'x', maxOutputTokens: 64, maxRetries: 0 });
+  assert.equal(generated.finishReason, 'length', 'usage above the cap marks a complete answer as truncated');
+
+  const within = await generateText({ model, providerOptions, prompt: 'x', maxOutputTokens: 1000, maxRetries: 0 });
+  assert.equal(within.finishReason, 'stop', 'usage within the cap is left alone');
 });
 
 test('responses: store and reasoning effort are sent; tool calls and usage are read', async () => {

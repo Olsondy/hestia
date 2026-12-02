@@ -1,8 +1,9 @@
-import { generateText, type LanguageModel } from 'ai';
+import { generateText, wrapLanguageModel, type LanguageModel } from 'ai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createAnthropic } from '@ai-sdk/anthropic';
 import type { Compat, ModelParams, Protocol } from '../../contracts/src/models';
+import { outputCap } from './output-cap';
 
 // Protocol adapters (ADR-0018): the only model code in Hestia. One instance per call from the registered address and
 // key; no vendor list, no default address. What a protocol or model cannot do is reported by the access check, not
@@ -34,6 +35,12 @@ function chatBody(compat: ChatCompat, params: ModelParams) {
 }
 
 export function modelFor(credentials: Credentials, modelId: string, params: ModelParams, fetchImpl: Fetch = fetch): { model: LanguageModel; providerOptions: ProviderOptions } {
+  const { model, providerOptions } = protocolModel(credentials, modelId, params, fetchImpl);
+  // Every call's output cap is held by Hestia too, whether or not the service honours it (ADR-0023).
+  return { model: wrapLanguageModel({ model: model as Parameters<typeof wrapLanguageModel>[0]['model'], middleware: outputCap }), providerOptions };
+}
+
+function protocolModel(credentials: Credentials, modelId: string, params: ModelParams, fetchImpl: Fetch): { model: LanguageModel; providerOptions: ProviderOptions } {
   const { protocol, baseUrl, apiKey, compat } = credentials;
   if (protocol === 'chat') {
     const chat = compat as ChatCompat;

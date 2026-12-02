@@ -42,6 +42,16 @@
 - **多模型使用**：Flash 分配给演示企业甲、企业管理员启用后，成员在 Agent 面板的模型选择里看到两个模型，选 Flash 发出一轮要求，调用记录为 Flash（输入 4686 / 输出 1300 token，按当时单价折算 1 分），企业与后台用量都按模型分开统计（见 `AM04-usage.md`、`AM05-model-selection.md`）。
 - 1100：模型设置页没有横向溢出。
 
+## 订阅线路准入（ADR-0023）
+
+2026-12-03，用户确认由 Hestia 自己执行输出上限后，在工作树 `.worktree/output-cap` 里验证。
+
+- 直接请求网关复核：`max_tokens: 1` 时，`codex/gpt-6.2-sol`、`codex/gpt-6.1-terra`、`claude/claude-opus-5-5` 与 `claude/claude-sonnet-5-5` 都返回 `stop`，输出 50–551 个 token。工具调用正常（`tool_choice: required` 时返回正确的移动请求）。
+- 适配器测试（本机假服务，只验证适配层）：假网关忽略 `max_tokens`。上限为 8 时，流式输出在上限附近被截断，结束原因为 `length`，没有工具调用通过；非流式时用量 400 超过上限 64，报 `length`；上限 1000 时仍为 `stop`。
+- 真实接入检查：登记 `codex/gpt-6.2-sol`（显示名称“GPT-6.2 Sol（经 Magpie 订阅）”，最大输出 8192，单价 0/0 元每百万 token，订阅线路不按量计费）。主工作区的常驻 Worker 运行的是改动前的代码，所以这次检查没有入队，而是在工作树里直接调用 `startCheck` / `runCheck`（同一套代码，审计照常记录）。结果 21 秒内全部通过：连通、流式（23 段）、工具调用（x=2.2、z=1）、工具参数流式（36 段）、Hestia 协议样本 3/3（截断样本 `rejected` / `INCOMPLETE_OR_REFUSED`），返回用量正常。
+- 网关会在每次请求中注入约 5400 个 token 的系统提示词（“只回复好”的输入为 5425 个 token）。
+- 分配给演示企业并设为默认，两个 DeepSeek 模型仍可选。删除了从未被调用、检查未通过的 `claude/claude-sonnet-5-5` 记录（连同它的检查记录与单价，审计记为 `delete_model`）。
+
 ## 未验证
 
 - **真实模型**：只验证了 Chat Completions 协议（Magpie 网关）；Responses 与 Anthropic Messages 协议没有可用的真实服务，未验证。

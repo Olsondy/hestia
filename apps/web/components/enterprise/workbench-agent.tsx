@@ -66,7 +66,7 @@ function linesOf(turns: TaskView[], live: string): Line[] {
     const c = task.conversation; if (!c) return [];
     const newest = index === turns.length - 1;
     return [{ key: `${task.id}-q`, role: 'me' as const, text: c.input.message },
-      { key: `${task.id}-a`, role: 'ai' as const, text: newest ? live : '', task, current: newest }];
+      { key: `${task.id}-a`, role: 'ai' as const, text: newest && live ? live : c.reply ?? '', task, current: newest }];
   });
 }
 /** What the canvas needs from a running turn (K06-3): whether it runs, its current step and how many steps so far. */

@@ -63,6 +63,8 @@ export type ConversationState = {
   input: { message: string; selectedObjectId: string | null; referenceFrame: 'plan' };
   phase: 'accepted' | 'calling_model' | 'using_tools' | 'validating' | 'committing' | 'finished';
   outcome: ConversationOutcome | null;
+  /** The finished turn's reply as saved, so earlier turns show their answer (the running turn streams it as events). */
+  reply?: string;
   modelUsage: { inputTokens: number | null; outputTokens: number | null };
   /** K06-4: what a lead turn starts from, resolved when the turn is created. */
   base?: VersionBase | null;

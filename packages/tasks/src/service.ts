@@ -42,10 +42,14 @@ export const taskView = (row: TaskRow): TaskView => ({ id: row.id, projectId: ro
   checkpoint: { nextStep: row.next_step, totalSteps: row.protocol === 'conversation-v1' ? 1 : row.steps.length, expectedRevision: row.expected_revision },
   generation: row.generation, usage: { limit: row.usage_limit, used: row.usage_used, reserved: row.usage_reserved, unit: row.protocol === 'conversation-v1' ? 'model-call' : 'protocol-step' },
   ...(row.conversation ? { conversation: { input: row.conversation.input, phase: row.conversation.phase,
-    outcome: row.conversation.outcome, modelUsage: row.conversation.modelUsage, ...(row.conversation.brief ? { brief: row.conversation.brief } : {}),
+    outcome: row.conversation.outcome, modelUsage: row.conversation.modelUsage, ...replyOf(row.conversation.response), ...(row.conversation.brief ? { brief: row.conversation.brief } : {}),
     ...(row.conversation.execution ? { execution: row.conversation.execution } : {}), retained: retained(row.conversation) } } : {}),
   ...(row.conversation_id ? { conversationId: row.conversation_id, turn: row.turn! } : {}),
   eventsCursor: row.event_seq, error: row.error, createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString() });
+const replyOf = (response: unknown) => {
+  const reply = (response as { reply?: unknown } | null)?.reply;
+  return typeof reply === 'string' && reply ? { reply } : {};
+};
 const notFound = () => new DomainError('NOT_FOUND', '项目或任务不存在。', 404);
 /** K06-1: one turn runs at a time on a lead; another member sending meanwhile is told so. */
 export const turnRunning = () => new DomainError('TASK_ACTIVE', 'Agent 正在处理上一条消息，请等它完成或停止后再发。', 409);

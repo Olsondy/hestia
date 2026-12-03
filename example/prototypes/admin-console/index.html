@@ -344,7 +344,7 @@ dialog.modal::backdrop{background:#0c0c0e66}
 .run__head{display:flex;align-items:center;gap:8px;width:calc(100% + 12px);min-height:32px;margin-left:-6px;padding:4px 8px 4px 6px;border-radius:var(--r-md);text-align:left;transition:background var(--d-fast)}
 button.run__head:hover{background:var(--c-surface-2)}
 .run__head b{font-weight:500;white-space:nowrap}
-.run__head span{flex:1;min-width:0;color:var(--c-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.run__head span:not(.dots){flex:1;min-width:0;color:var(--c-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .run__head em{font-style:normal;font:var(--t-small);color:var(--c-ink-2)}
 .run__head>svg{flex:none;color:var(--c-ink-2);transition:transform var(--d-base) var(--ease)}
 .run.is-open .run__head>svg{transform:rotate(180deg)}
@@ -405,7 +405,6 @@ button.trace__head:hover{background:var(--c-surface-2)}
 .trace__tool{display:block;margin:-2px 0 2px;font:var(--t-small);color:var(--c-ink-2)}
 .trace__tool .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px}
 .trace__toggle{margin-top:2px;font:var(--t-small);color:var(--c-ink-2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--c-line-strong)}
-.msg__diff{font:var(--t-small);color:var(--c-ink)}
 .msg__acts{display:flex;flex-wrap:wrap;gap:8px}
 .agent-stop{height:40px;padding:0 14px}
 .agent-focus{position:absolute;z-index:4;left:var(--cx);bottom:68px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:min(400px,calc(100% - 32px));padding:10px 12px 10px 10px;border-radius:var(--r-lg);background:var(--c-surface);box-shadow:var(--e-pop);animation:float-in var(--d-base) var(--ease)}
@@ -534,6 +533,7 @@ button.trace__head:hover{background:var(--c-surface-2)}
 .model-menu p{padding:8px 10px 4px;font:var(--t-small);color:var(--c-ink-2);border-top:1px solid var(--c-line);margin-top:4px}
 .msg--sys{align-self:center;max-width:none;font:var(--t-small);color:var(--c-ink-2)}
 .msg__meta{display:block;margin-top:6px;font:var(--t-small);color:var(--c-ink-2)}
+.msg__by{display:block;margin-bottom:2px;font:var(--t-small);color:var(--c-ink-2)}
 .msg__issues{margin-top:6px;padding-left:16px;list-style:disc;font:var(--t-small);color:var(--c-ink-2)}
 .msg__err{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-top:6px;font:var(--t-small);color:var(--c-danger)}
 .msg__sep{color:var(--c-ink-2)}

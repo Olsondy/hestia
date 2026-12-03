@@ -302,10 +302,6 @@ function changesOf(a, b) {
   const ids = [...new Set([...Object.keys(a?.finishes || {}), ...Object.keys(b.finishes)])].filter(id => JSON.stringify(a?.finishes?.[id]) !== JSON.stringify(b.finishes[id]));
   return {ids, lines: [...ids.map(id => `${facetById[id].name}：${finText(a?.finishes?.[id])} → ${finText(b.finishes[id])}`), ...(a?.soft !== b.soft ? [`软装：${softById[a?.soft]?.name || '无'} → ${softById[b.soft].name}`] : [])]};
 }
-function diffLine(base, cand) {
-  const c = changesOf(base, cand);
-  return `相比${label(base)}：改了 ${c.ids.length} 处饰面${cand.soft !== base?.soft ? `，软装换为${softById[cand.soft].name}` : ''}，其余不变`;
-}
 // 一轮设计（场景与实时运行共用的确定性结果）：在 base 上按步骤改，得到这一轮的方案
 function completedRun(text, base, model = '深度设计') {
   const plan = designPlan(text);
@@ -331,7 +327,7 @@ function demoConv(l, texts, startMinutesAgo = 50) {
     if (scheme) {
       const r = recordVersion(work, scheme, base, messages.length, at);
       if (r.same) msg.same = r.same;
-      else { Object.assign(msg, {result: {n: r.n}, diff: diffLine(base, scheme)}); base = {...work.versions[r.n - 1], id: 'W', work: true}; }
+      else { msg.result = {n: r.n}; base = {...work.versions[r.n - 1], id: 'W', work: true}; }
     }
     messages.push(msg);
   });
@@ -370,15 +366,15 @@ const adoptedText = (work, n) => n && work?.adopted && work.adopted.n === n ? ` 
 // ctx：ref 对话标识、mi 消息序号、live 当前对话、target 从方案追溯到的那一轮
 // 模型失败：红色小字 + 文字链接「重新发送」，不再另起按钮
 const errHTML = `<p class="msg__err">${ic('alert', 14)}<span>这一轮没有得到有效结果</span><span class="msg__sep" aria-hidden="true">·</span><button type="button" class="msg__retry" data-act="toast" data-v="演示：按原话重新发送这一轮">重新发送</button></p>`;
-// 答复下方唯一的一行小字：谁答的；改了但没出新版本时写明原因；停止时写明仍是哪一版
+// 答复下方的一行小字，只在有话要说时出现：改了但没出新版本的原因、停止时仍是哪一版、这一版已采用为哪套方案
 const metaText = (m, n, work) => m.stopped != null ? `已停止${m.stopped ? ` · 仍是 v${m.stopped}` : ''}`
-  : `${n ? `v${n} · ` : ''}由「${esc(m.model)}」生成${m.same ? ` · 结果和 v${m.same} 相同` : m.note ? ` · ${esc(m.note)}` : ''}${adoptedText(work, n)}`;
+  : m.same ? `结果和 v${m.same} 相同` : m.note ? esc(m.note) : adoptedText(work, n).replace(/^ · /, '');
 function msgHTML(l, m, ctx) {
   if (m.role === 'user') return `<div class="msg msg--me${ctx.target ? ' msg--target' : ''}">${esc(m.text)}</div>`;
   if (m.role === 'sys') return `<p class="msg msg--sys">${esc(m.text)}</p>`;
   const work = convById(l.agent, ctx.ref)?.work, n = m.result?.n, v = n && work?.versions[n - 1], busy = l.agent.status === 'running';
   const acts = ctx.live && v && !busy ? `<div class="msg__acts">${Btn(`查看 v${n}`, {kind: 'secondary', sm: true, act: 'ver', v: n})}${v.base ? Btn(`和${v.baseLabel}对比`, {kind: 'secondary', sm: true, act: 'cmp-from', v: n}) : ''}${work.adopted?.n === n ? '' : Btn(`采用 v${n}`, {kind: 'secondary', sm: true, act: 'confirm', k: 'adopt', v: `${l.id}:${n}`})}</div>` : '';
-  return `<div class="msg msg--ai${m.trace ? ' msg--run' : ''}${ctx.target ? ' msg--target' : ''}">${m.trace ? traceHTML(l, m, ctx.ref, ctx.mi) : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.diff ? `<p class="msg__diff">${esc(m.diff)}</p>` : ''}${m.issues ? `<ul class="msg__issues">${m.issues.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}${m.failed ? errHTML : m.model ? `<small class="msg__meta">${metaText(m, n, work)}</small>` : ''}${acts}${ctx.live && m.fallback ? Btn('打开预先出好的演示方案', {kind: 'secondary', sm: true, act: 'agent-fallback', v: l.id}) : ''}</div>`;
+  return `<div class="msg msg--ai${m.trace ? ' msg--run' : ''}${ctx.target ? ' msg--target' : ''}">${m.model ? `<small class="msg__by">${esc(m.model)}</small>` : ''}${m.trace ? traceHTML(l, m, ctx.ref, ctx.mi) : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.issues ? `<ul class="msg__issues">${m.issues.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}${m.failed ? errHTML : m.model && metaText(m, n, work) ? `<small class="msg__meta">${metaText(m, n, work)}</small>` : ''}${acts}${ctx.live && m.fallback ? Btn('打开预先出好的演示方案', {kind: 'secondary', sm: true, act: 'agent-fallback', v: l.id}) : ''}</div>`;
 }
 // 用户消息与其后的回复是同一轮：追溯定位时两条一起高亮
 const turnOf = (msgs, mi) => { let u = mi; while (u > 0 && msgs[u].role !== 'user') u--; return u; };
@@ -471,7 +467,7 @@ function agentRun(l, text) {
     if (plan.title) {
       const work = A.work ||= {title: plan.title, versions: [], adopted: null}, r = recordVersion(work, draft, base, A.messages.indexOf(m));
       if (r.same) m.same = r.same;
-      else { Object.assign(m, {result: {n: r.n}, diff: diffLine(base, draft)}); Object.assign(ui, {scheme: 'W', ver: null, view: 'image', tab: 'scheme'}); if (!narrow()) ui.left = true; }
+      else { m.result = {n: r.n}; Object.assign(ui, {scheme: 'W', ver: null, view: 'image', tab: 'scheme'}); if (!narrow()) ui.left = true; }
     }
     if (!A.work && ui.scheme === 'W') ui.scheme = l.schemes?.[0]?.id || 'A';
     Object.assign(A, {status: 'idle', focus: null, draft: null}); save(); render(); };

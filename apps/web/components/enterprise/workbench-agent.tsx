@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FinishSchemeView, LeadView } from '../../../../packages/contracts/src/finish-requests';
-import type { SchemeVersionView, VersionBase } from '../../../../packages/contracts/src/agent-schemes';
+import type { SchemeVersionView } from '../../../../packages/contracts/src/agent-schemes';
 import type { TaskEvent, TaskView } from '../../../../packages/contracts/src/tasks';
 import type { LeadConversationView } from '../../../../packages/finish-requests/src/conversation';
 import { ClientError, get, operationId, post } from '../client/client-api';
@@ -37,17 +37,6 @@ export const asScheme = (v: SchemeVersionView): Shown => ({ id: v.id, ordinal: 0
 /** 「v2」for versions, 「方案 D」's letter for schemes. */
 export const labelOf = (s: Shown) => s.version ? `v${s.version.n}` : String.fromCharCode(64 + s.ordinal);
 export const letterOf = (lead: LeadView, schemeId: string | undefined) => { const s = lead.schemes.find(x => x.id === schemeId); return s ? String.fromCharCode(64 + s.ordinal) : '?'; };
-/** One line per change: 「客厅地面：米黄 1800×900 直铺 → 白色 1200×1200 直铺；软装：轻奢 → 新中式」 */
-const baseName = (base: VersionBase | null) => !base ? null : base.kind === 'version' ? `v${base.n}` : `方案 ${String.fromCharCode(64 + base.ordinal)}`;
-/** One sentence on what a version changed against its base, as in the prototype: "相比方案 A：改了一层客厅地面，其余不变". */
-export const diffLine = (version: SchemeVersionView) => {
-  const { finishes, softStyle } = version.diff, names = finishes.map(f => f.name), from = baseName(version.base);
-  const where = names.length > 3 ? `${names.length} 处饰面（${names.slice(0, 3).join('、')} 等）` : names.join('、');
-  if (!from) return `从空白户型开始：铺了${where}${softStyle?.after ? `，软装用${softStyle.after}` : ''}`;
-  const parts = [...names.length ? [`改了${where}`] : [], ...softStyle?.after ? [`软装换为${softStyle.after}`] : []];
-  return parts.length ? `相比${from}：${parts.join('，')}，其余不变` : '';
-};
-
 /** Adopt and publish write through the lead endpoints, then refresh the lead list and the conversation. */
 export function useSchemeActions(lead: LeadView) {
   const { workspace } = useWorkbench(), queries = useQueryClient(), base = `/api/workspaces/${workspace.id}/leads/${lead.id}`;
@@ -205,18 +194,18 @@ function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, 
   if (!task) return line.text ? <div className="msg msg--ai"><ReplyText className="msg__text" text={line.text}/></div> : null;
   const phase = busy(task) ? task.status === 'queued' ? '已接收，正在排队' : task.status === 'retry_wait' ? '处理中断，正在恢复' : phaseText[task.conversation?.phase ?? 'accepted'] : null;
   const running = busy(task), stopped = task.status === 'cancelled';
+  const note = stopped ? `已停止${latestN ? ` · 仍是 v${latestN}` : ''}` : outcome?.kind === 'no_change' ? outcome.note : undefined;
   return <div className={`msg msg--ai${steps.length || running ? ' msg--run' : ''}`}>
+    {model && <small className="msg__by">{model}</small>}
     <RunBlock steps={steps} running={running} phase={phase} stopped={stopped} version={version?.n ?? null}
       elapsedMs={running ? null : Date.parse(task.updatedAt) - Date.parse(task.createdAt)} onFocus={step => onFocus(step, version?.n ?? null)}/>
     {line.text && <ReplyText className="msg__text" text={line.text}/>}
     {phase && !steps.length && !running && <ol className="steps"><li className="now">{phase}</li></ol>}
-    {version && diffLine(version) && <p className="msg__diff">{diffLine(version)}</p>}
     {conflicts.length > 0 && <ul className="issues">{conflicts.slice(0, 5).map((issue, i) => <li key={i}>{issue.message}</li>)}</ul>}
     {task.error ? <p className="msg__err"><Icon name="alert" size={14} strokeWidth={1.6}/><span>{task.error.message}</span>
       {onRetry && <><span className="msg__sep" aria-hidden="true">·</span><button type="button" className="msg__retry" onClick={onRetry}>重新发送</button></>}</p>
-      // One quiet line under the reply: who answered, and when a change made no version, why ("结果和 v1 相同").
-      : !running && (stopped || model) && <small className="msg__meta">{stopped ? `已停止${latestN ? ` · 仍是 v${latestN}` : ''}`
-        : `${version ? `v${version.n} · ` : ''}由「${model}」生成${outcome?.kind === 'no_change' && outcome.note ? ` · ${outcome.note}` : ''}`}</small>}
+      // Under the reply only when there is something to say: a change that made no version ("结果和 v1 相同"), or a stop.
+      : !running && note && <small className="msg__meta">{note}</small>}
     {version && <span className="msg__acts"><button className="btn btn--secondary btn--sm" onClick={() => onShow(version.id)}>查看 v{version.n}</button>
       {adopted?.n !== version.n && <button className="btn btn--secondary btn--sm" disabled={ro || version.stale} {...roProps(ro)} onClick={() => onAdopt(version.id)}>采用 v{version.n}</button>}</span>}
   </div>;

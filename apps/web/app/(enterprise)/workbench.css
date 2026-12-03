@@ -307,9 +307,33 @@ dialog.modal::backdrop{background:#0c0c0e66}
 .steps li.now{color:var(--c-ink)}
 .steps li.now:before{box-shadow:inset 0 0 0 1.5px var(--c-ink);animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
-.composer{display:flex;gap:8px;align-items:flex-end;padding:12px 16px 16px;border-top:1px solid var(--c-line)}
-.composer textarea{flex:1;padding:9px 12px;border-radius:var(--r-md);background:var(--c-surface);box-shadow:inset 0 0 0 1px var(--c-line-strong);resize:none;outline:0;font-size:13px;line-height:1.6}
-.composer textarea:focus{box-shadow:inset 0 0 0 1.5px var(--c-ink)}
+/* Agent 输入框：一个整体，文字在上，工具条在下（模型在左、名称完整显示；发送 / 停止在右）；额度小字在框下。模型菜单从框上方弹出。 */
+.agent-foot{padding:4px 12px 12px}
+.agent-foot__error{padding:4px 4px 8px}
+.composer{position:relative;display:flex;flex-direction:column;border-radius:var(--r-lg);background:var(--c-surface);box-shadow:inset 0 0 0 1px var(--c-line-strong);transition:box-shadow var(--d-fast)}
+.composer:focus-within{box-shadow:inset 0 0 0 1.5px var(--c-ink)}
+.composer textarea{display:block;width:100%;min-height:76px;max-height:220px;padding:12px 14px 4px;resize:none;outline:0;font:var(--t-body);overflow-y:auto}
+.composer textarea::placeholder{color:var(--c-ink-2)}
+.composer--off{background:var(--c-surface-2);box-shadow:none}
+.composer--off textarea{cursor:not-allowed}
+.composer__bar{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding:6px 8px 8px}
+.composer__send{display:grid;place-items:center;width:32px;height:32px;flex-shrink:0;margin-left:auto;border-radius:var(--r-pill);background:var(--c-primary);color:var(--c-on-primary);transition:opacity var(--d-fast),transform var(--d-fast)}
+.composer__send:not(:disabled):active{transform:scale(.94)}
+.composer__send:disabled{opacity:.25}
+.composer__send--stop span{width:10px;height:10px;border-radius:2px;background:currentColor}
+.composer-quota{padding:6px 4px 0;font-size:11px;line-height:1.4;color:var(--c-ink-2);text-align:right;opacity:.8}
+.composer-quota.danger{color:var(--c-danger);opacity:1}
+.model-bar{min-width:0}
+.model-pick{display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:5px 8px 5px 10px;text-align:left;border-radius:var(--r-md);font:var(--t-small);color:var(--c-ink-2);transition:background var(--d-fast),color var(--d-fast)}
+.model-pick:hover:not(:disabled),.model-pick[aria-expanded=true]{background:var(--c-surface-2);color:var(--c-ink)}
+.model-pick b{font-weight:500;overflow-wrap:anywhere}
+.model-menu{position:absolute;z-index:6;left:0;right:0;bottom:calc(100% + 6px);padding:6px;border-radius:var(--r-md);background:var(--c-surface);box-shadow:var(--e-modal);animation:float-in var(--d-fast) var(--ease)}
+.model-menu button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:8px 10px;border-radius:var(--r-sm);text-align:left;transition:background var(--d-fast)}
+.model-menu button:hover,.model-menu button[aria-selected=true]{background:var(--c-surface-2)}
+.model-menu b{display:flex;align-items:center;gap:6px;font-weight:500;font-size:13px}
+.model-menu b em{font-style:normal;font:var(--t-small);color:var(--c-ink-2)}
+.model-menu small{display:block;margin-top:2px;font:var(--t-small);color:var(--c-ink-2)}
+.model-menu p{padding:8px 10px 4px;margin-top:4px;border-top:1px solid var(--c-line);font:var(--t-small);color:var(--c-ink-2)}
 
 /* 底部操作条（审核、辅助转换、预置方案） */
 .action-bar{position:fixed;z-index:15;left:50%;bottom:20px;transform:translateX(-50%);width:min(1176px,calc(100% - 64px));display:flex;align-items:center;gap:10px;padding:8px 8px 8px 20px;border-radius:var(--r-pill);background:var(--c-surface);box-shadow:var(--e-pop)}
@@ -489,8 +513,6 @@ dialog.modal::backdrop{background:#0c0c0e66}
 .model-row--off .model-row__main b,.model-row--off .model-row__main small{opacity:.55}
 .icon-btn--on{background:var(--c-surface-2);color:var(--c-ink)}
 /* W07 Agent 助手（按定稿原型 P02） */
-.agent-foot{position:relative;border-top:1px solid var(--c-line)}
-.agent-foot .composer{border-top:0;padding-top:8px}
 .msg--sys{align-self:center;max-width:none;font:var(--t-small);color:var(--c-ink-2)}
 .msg__meta{display:block;margin-top:6px;font:var(--t-small);color:var(--c-ink-2)}
 .msg__by{display:block;margin-bottom:2px;font:var(--t-small);color:var(--c-ink-2)}
@@ -513,23 +535,6 @@ dialog.modal::backdrop{background:#0c0c0e66}
 .table--usage .table__row>span:not(:first-child),.table--usage .table__head>span:not(:first-child),.table--ai .table__row>span:not(:first-child),.table--ai .table__head>span:not(:first-child){text-align:right}
 .table--ai{margin-top:16px}
 .btn.is-disabled{opacity:.5;pointer-events:none}
-/* Agent 选择模型 (AM05); the bar sits in a positioned panel. */
-.model-bar{position:relative}
-.model-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px 0}
-.model-pick{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;margin-left:-10px;border-radius:var(--r-pill);font-size:13px;transition:background var(--d-fast)}
-.model-pick:hover,.model-pick[aria-expanded=true]{background:var(--c-surface-2)}
-.model-pick b{font-weight:500}
-.model-pick svg{color:var(--c-ink-2)}
-.model-pick em{font-style:normal;font:var(--t-small);color:var(--c-danger)}
-.model-bar__left{font:var(--t-small);color:var(--c-ink-2);white-space:nowrap}
-.model-bar__left.danger{color:var(--c-danger)}
-.model-menu{position:absolute;z-index:6;left:12px;right:12px;bottom:calc(100% - 4px);padding:6px;border-radius:var(--r-md);background:var(--c-surface);box-shadow:var(--e-modal);animation:float-in var(--d-fast) var(--ease)}
-.model-menu button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:8px 10px;border-radius:var(--r-sm);text-align:left;transition:background var(--d-fast)}
-.model-menu button:hover,.model-menu button[aria-selected=true]{background:var(--c-surface-2)}
-.model-menu b{display:flex;align-items:center;gap:6px;font-weight:500;font-size:13px}
-.model-menu b em{font-style:normal;font:var(--t-small);color:var(--c-ink-2)}
-.model-menu small{display:block;margin-top:2px;font:var(--t-small);color:var(--c-ink-2)}
-.model-menu p{padding:8px 10px 4px;font:var(--t-small);color:var(--c-ink-2);border-top:1px solid var(--c-line);margin-top:4px}
 
 /* K06-3 设计过程（按定稿原型）：答复上方的过程、思考中点阵、画面加载层与跟随浮层 */
 .msg--run{width:100%;max-width:100%}
@@ -598,7 +603,6 @@ button.trace__head:hover{background:var(--c-surface-2)}
 .trace__tool .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px}
 .trace__toggle{margin-top:2px;font:var(--t-small);color:var(--c-ink-2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--c-line-strong)}
 .msg__acts{display:flex;flex-wrap:wrap;gap:8px}
-.agent-stop{height:40px;padding:0 14px}
 .agent-focus{position:absolute;z-index:4;left:var(--cx);bottom:68px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:min(400px,calc(100% - 32px));padding:10px 12px 10px 10px;border-radius:var(--r-lg);background:var(--c-surface);box-shadow:var(--e-pop);animation:float-in var(--d-base) var(--ease)}
 .agent-focus__plan{flex:none;width:112px;padding:4px;border-radius:var(--r-sm);background:var(--c-surface-2)}
 .agent-focus__text{display:grid;gap:1px;min-width:0;font-size:13px;line-height:1.5}

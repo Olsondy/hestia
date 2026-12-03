@@ -10,7 +10,7 @@ import { MonthTools, UsageTable, type UsageReport } from '../admin/admin-usage';
 
 type EnterpriseModel = { id: string; modelId: string; name: string; description: string; enabled: boolean; isDefault: boolean; availability: 'ok' | 'platform_disabled' | 'not_ready' };
 type Models = { role: 'admin' | 'member'; models: EnterpriseModel[]; defaultModel: string | null; quota: { limit: number | null; used: number; reserved: number; exhausted: boolean; concurrency?: number } };
-const yuan = (fen: number) => `¥${(fen / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const yuan = (fen: number) => `¥${(fen / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 async function request<T>(method: 'GET' | 'PATCH', path: string, body?: unknown): Promise<T> {
   let response: Response;

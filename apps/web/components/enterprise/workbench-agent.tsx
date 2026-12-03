@@ -2,7 +2,7 @@
 // 线索工作台的 Agent 助手（W07，ADR-0019），按定稿原型实现：右侧悬浮面板，对话为流式，关页后回来可看到进行中的任务与结果。
 // Agent 只在企业石材库与软装目录内出整体方案；改了方案的一轮自动存为工作方案的新版本（K06-4，ADR-0021），客户看不到，
 // 成员采用某一版后成为待审方案，再发布。
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FinishSchemeView, LeadView } from '../../../../packages/contracts/src/finish-requests';
@@ -11,7 +11,7 @@ import type { TaskEvent, TaskView } from '../../../../packages/contracts/src/tas
 import type { LeadConversationView } from '../../../../packages/finish-requests/src/conversation';
 import { ClientError, get, operationId, post } from '../client/client-api';
 import { Icon } from '../client/client-icons';
-import { ModelPicker } from './model-picker';
+import { ModelPicker, ModelQuota } from './model-picker';
 import { enterpriseModelsOf } from './workbench-settings';
 import { Note, roProps, useWorkbench } from './workbench-app';
 import { Modal } from './workbench-share';
@@ -78,6 +78,9 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
   const [text, setText] = useState(''), [modelId, setModelId] = useState<string | null>(null), [events, setEvents] = useState<TaskEvent[]>([]);
   const [subscription, setSubscription] = useState(0), attempt = useRef<string | null>(null), log = useRef<HTMLDivElement>(null);
   const [asking, setAsking] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  // The input grows with its text up to the CSS max-height, then scrolls.
+  useLayoutEffect(() => { const el = input.current; if (!el) return; el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; }, [text]);
   const usable = models.data?.models.filter(m => m.enabled && m.availability === 'ok') ?? [];
   const block = !models.data ? null : !usable.length ? 'none' : models.data.quota.exhausted ? 'quota' : null;
   const refresh = () => { void queries.invalidateQueries({ queryKey: conversationKey(lead.id) }); void queries.invalidateQueries({ queryKey: ['enterprise-models', workspace.id] }); };
@@ -136,7 +139,7 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
     onSuccess: next => { queries.setQueryData(conversationKey(lead.id), next); send.reset(); setText(''); },
   });
   const uncertain = send.error instanceof ClientError && (send.error.code === 'NETWORK_ERROR' || send.error.status >= 500);
-  const ro = !!workspace.support, sending = running || send.isPending, off = ro || sending || block === 'none' || block === 'quota';
+  const ro = !!workspace.support, sending = running || send.isPending, locked = ro || block === 'none' || block === 'quota', off = locked || sending;
   const submit = (event: FormEvent | null, value = text) => { event?.preventDefault(); const message = value.trim(); if (!message || off) return; if (value !== text) attempt.current = null; send.mutate(message); };
   const modelName = (task: TaskView) => { const id = task.conversation?.model;
     return models.data?.models.find(m => m.modelId === id)?.name ?? id ?? null; };
@@ -165,17 +168,23 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
       {!off && !lines.length && !conversation.isPending && <div className="agent-prompts">{prompts.map(p => <button key={p} className="chip" onClick={() => submit(null, p)}>{p}</button>)}</div>}
     </div>
     <div className="agent-foot">
-      {block !== 'none' && <ModelPicker workspaceId={workspace.id} value={modelId} onChange={id => { setModelId(id); attempt.current = null; }}/>}
-      {send.error && <p className="small danger" role="alert" style={{ padding: '8px 16px 0' }}>{uncertain ? '发送结果尚未确认，再发一次会核对同一条消息，不会重复创建。'
+      {send.error && <p className="small danger agent-foot__error" role="alert">{uncertain ? '发送结果尚未确认，再发一次会核对同一条消息，不会重复创建。'
         : (send.error as ClientError).code === 'REVISION_CONFLICT' ? '空间刚刚更新，已重新读取，请再发一次。' : (send.error as Error).message}</p>}
-      <form className="composer" onSubmit={submit}>
-        <textarea rows={2} maxLength={300} aria-label="给 Agent 的要求" value={text} disabled={off && !uncertain}
+      {/* One box: the text on top, a bar below with the model (left) and send / stop (right); the quota sits under the box. */}
+      <form className={`composer${locked ? ' composer--off' : ''}`} onSubmit={submit}>
+        <textarea ref={input} rows={3} maxLength={300} aria-label="给 Agent 的要求" value={text} disabled={off && !uncertain}
           placeholder={shown?.version ? `基于 v${shown.version.n} 继续调整…` : '描述客户的要求，例如：客厅大气一点，整体浅色'}
           onChange={e => { setText(e.target.value); attempt.current = null; send.reset(); }}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) submit(e); }}/>
-        {running ? <button className="btn btn--secondary agent-stop" type="button" disabled={ro || stop.isPending} {...roProps(ro)} onClick={() => stop.mutate()}>{stop.isPending ? '正在停止…' : '停止'}</button>
-          : <button className="btn btn--primary btn--icon" type="submit" aria-label={uncertain ? '重试同一条消息' : '发送'} disabled={off || !text.trim()}><Icon name="send" size={16} strokeWidth={1.6}/></button>}
+        <div className="composer__bar">
+          {block !== 'none' && <ModelPicker workspaceId={workspace.id} value={modelId} onChange={id => { setModelId(id); attempt.current = null; }}/>}
+          {running ? <button className="composer__send composer__send--stop" type="button" title="停止" disabled={ro || stop.isPending} {...roProps(ro)}
+            onClick={() => stop.mutate()} aria-label={stop.isPending ? '正在停止' : '停止'}><span/></button>
+            : <button className="composer__send" type="submit" aria-label={uncertain ? '重试同一条消息' : '发送'} title="发送（回车）" disabled={off || !text.trim()}>
+              <Icon name="send" size={16} strokeWidth={1.6}/></button>}
+        </div>
       </form>
+      {block !== 'none' && <ModelQuota workspaceId={workspace.id}/>}
     </div>
     <Modal open={asking} onClose={() => setAsking(false)} label="开始新对话">{asking && <>
       <h2>开始新对话？</h2>

@@ -19,6 +19,6 @@
 - `packages/platform-admin/src/support.integration.test.ts` 5/5（平台支持可读两个新接口）；`packages/workspaces/src/isolation.integration.test.ts` 通过。
 - `pnpm check` 通过。`pnpm test:db` 236 项中 233 项通过，3 项失败与本工单无关：`phone-login` 2 项（本机 `.env` 演示设置）、控制台入口地址 1 项（另一会话的会话路由改动后即失败）。
 
-## 未验证
+## 浏览器验收
 
-- **浏览器检查**（1440 / 1100）：历史列表、打开历史对话、只读回看、回到当前、从线索方案追溯。按仓库约定留给用户手动检查。
+2026-12-03 用户在本机工作台检查后验收通过。验收中发现并修复：失败轮次的图标与文字不在一行、提示不醒目，改为浅红底小气泡（图标与文字同行，长文本在气泡内折行）。

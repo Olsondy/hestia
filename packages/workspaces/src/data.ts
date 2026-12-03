@@ -6,7 +6,7 @@ import { pool } from '../../persistence/src/client';
 import { DomainError } from '../../contracts/src/project';
 import { workspaceSlugSchema } from '../../contracts/src/workspaces';
 import { privateStore, type PrivateFileStore } from '../../files/src/storage';
-import { legacyKeyPattern, workspaceKey } from '../../files/src/keys';
+import { legacyKeyPattern, workspaceKey, type ResourceExtension } from '../../files/src/keys';
 import { QUEUE_SCHEMA, queueInstalled } from '../../tasks/src/queue';
 import { RENDER_SCHEMA } from '../../renders/src/queue';
 import { IMPORT_SCHEMA } from '../../drawing-imports/src/queue';
@@ -160,7 +160,7 @@ export async function migrateFileKeys(store: PrivateFileStore = privateStore()):
   for (const row of rows) {
     const match = legacyKeyPattern.exec(row.object_key);
     if (!match) continue;
-    const next = workspaceKey(row.workspace_id, match[1], match[2], match[3] as 'png' | 'src');
+    const next = workspaceKey(row.workspace_id, match[1], match[2], match[3] as ResourceExtension);
     let bytes: Buffer | null = null;
     try { bytes = await store.read(row.object_key); } catch { /* moved before an interruption, or lost */ }
     if (bytes) await store.put(next, bytes);

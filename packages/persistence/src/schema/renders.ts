@@ -26,6 +26,10 @@ export const projectRenders = pgTable("project_renders", {
 	width: integer(),
 	height: integer(),
 	imageHash: text("image_hash"),
+	/** K06-9: output settings frozen when queued, `{ quality, width, format }`; null keeps the original 1280 PNG still. */
+	output: jsonb(),
+	/** K06-9: a 1280-wide WebP copy of a wider still (phones, thumbnails); set with the main image when it publishes. */
+	previewResourceId: uuid("preview_resource_id"),
 	error: jsonb(),
 	createdAt: timestamp("created_at", { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
 	updatedAt: timestamp("updated_at", { withTimezone: true, mode: 'date' }).defaultNow().notNull(),
@@ -41,6 +45,7 @@ export const projectRenders = pgTable("project_renders", {
 			foreignColumns: [resources.id],
 			name: "project_renders_resource_id_fkey"
 		}),
+	foreignKey({ columns: [table.previewResourceId], foreignColumns: [resources.id], name: "project_renders_preview_resource_id_fkey" }),
 	unique("project_renders_actor_id_request_id_key").on(table.actorId, table.requestId),
 	check("project_renders_status_check", sql`status = ANY (ARRAY['queued'::text, 'running'::text, 'retry_wait'::text, 'completed'::text, 'failed'::text])`),
 ]);

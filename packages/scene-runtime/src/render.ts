@@ -9,9 +9,14 @@ import { z } from 'zod';
 import { qualityTiers, type QualityTier } from './quality';
 
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
-/** Still options: quality tier (background stills use `ultra`), day/night lighting and an optional camera preset ID. */
+/**
+ * Still options: quality tier (background stills use `ultra`), output width, day/night lighting and an optional camera
+ * preset ID. The page stays 1280 CSS pixels wide (the framing does not change); wider stills raise the device scale.
+ */
+export const STILL_CSS_WIDTH = 1280;
 export const renderOptionsSchema = z.object({
   quality: z.enum(qualityTiers as [QualityTier, ...QualityTier[]]).default('ultra'),
+  width: z.union([z.literal(1280), z.literal(1920), z.literal(2560), z.literal(3840)]).default(1280),
   lighting: z.enum(['day', 'night']).default('day'),
   preset: z.string().regex(/^[\w-]{1,160}$/).optional(),
 }).strict();
@@ -59,12 +64,14 @@ export async function renderSnapshotToPng(snapshot: SceneSnapshot, outputPath: s
   const angle = process.env.HESTIA_RENDER_ANGLE?.trim() || 'swiftshader';
   if (!/^[a-z0-9-]+$/.test(angle)) throw new Error('HESTIA_RENDER_ANGLE must be an ANGLE backend name such as swiftshader, d3d11 or metal.');
   const browser = existingBrowser ?? await chromium.launch({ headless: true, args: [`--use-angle=${angle}`] });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
+  const scale = renderOptionsSchema.parse(options ?? {}).width / STILL_CSS_WIDTH;
+  const page = await browser.newPage({ viewport: { width: STILL_CSS_WIDTH, height: 900 }, deviceScaleFactor: scale });
   try {
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-    // The ultra tier (4K shadow map, 2x supersampling, GTAO, physical materials) takes ~50 s for the demo villa aerial
-    // and ~100 s for an eye-level interior on software WebGL, longer on a busy host. The limits (150 + 150 + 45 s)
-    // stay inside the 360 s render lease (packages/renders/src/queue.ts).
+    // Measured 2026-12-03 for a demo villa interior on software WebGL (SwiftShader) limited to 4 threads of a Ryzen 7
+    // 9800X3D: ultra 70 s at 1280 or 2560 wide, high 22 s (1280) / 56 s (2560); a GPU (d3d11) takes ~5 s. A common
+    // 4-core VPS is estimated at 100–140 s. The limits (150 + 150 + 45 s) stay inside the 360 s render lease
+    // (packages/renders/src/queue.ts).
     await page.setContent(html, { waitUntil: 'load', timeout: 150000 });
     await page.waitForFunction(() => document.documentElement.dataset.sceneReady === 'true' || !!document.documentElement.dataset.sceneError, undefined, { timeout: 150000 });
     const before = await page.evaluate(() => document.documentElement.dataset.sceneError);

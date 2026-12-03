@@ -21,6 +21,11 @@ export const createFinishRequestSchema = z.discriminatedUnion('source', [
 export const publishFinishRequestSchema = z.object({ operationId: idSchema }).strict();
 /** `conversion_failed` and `assisted_conversion` are derived from the drawing import (ADR-0013). */
 export type FinishRequestStatus = 'awaiting_drawing' | 'converting' | 'conversion_failed' | 'assisted_conversion' | 'pending_review' | 'published';
+/** `previewHref`: the 1280-wide copy of a wider still (phones, thumbnails); null when the still is 1280 or not done. */
+export type StillView = Pick<RenderView, 'id' | 'status' | 'width' | 'height' | 'error' | 'label' | 'updatedAt'> & {
+  imageHref: string | null; previewHref: string | null; trace: Pick<RenderView, 'snapshotHash' | 'assetVersion' | 'rendererVersion'> | null;
+};
+export type FloorStillView = StillView & { levelId: string };
 export type FinishSchemeView = {
   id: string; ordinal: number; name: string; summary: string; revision: number; adoptable: boolean;
   issues: { code: string; objectId: string; message: string }[];
@@ -29,9 +34,9 @@ export type FinishSchemeView = {
    * `label` and `updatedAt` feed the scheme info overlay (the image itself only carries a corner disclaimer);
    * `trace` (snapshot, asset and renderer versions) is for enterprise members only, null for customers.
    */
-  render: Pick<RenderView, 'id' | 'status' | 'width' | 'height' | 'error' | 'label' | 'updatedAt'> & {
-    imageHref: string | null; trace: Pick<RenderView, 'snapshotHash' | 'assetVersion' | 'rendererVersion'> | null;
-  } | null;
+  render: StillView | null;
+  /** K06-9 (members only): one still per tiled storey, in storey order; empty for schemes made before per-floor stills. */
+  floorRenders?: FloorStillView[];
   /** K02: the revision's soft style and the styles the customer may switch to (empty for schemes made before soft styles). */
   softStyle: SoftStyleSummary | null;
   softChoices: SoftStyleSummary[];

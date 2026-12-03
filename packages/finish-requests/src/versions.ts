@@ -15,7 +15,8 @@ import { workspaceStones } from '../../finishes/src/catalog';
 import { inspectSurfaceDesign } from '../../finishes/src/plan';
 import { softStyleCatalog, workspaceSoftStyles } from '../../soft-styles/src/catalog';
 import { styledState } from '../../soft-styles/src/state';
-import { enqueueSchemeRender, renderStatuses } from '../../renders/src/service';
+import { enqueueSchemeRenders, renderStatuses, type FloorRender } from '../../renders/src/service';
+import { floorStills, stillView } from './stills';
 import { lookupOf, resolveScheme } from './scheme-check';
 import { MAX_SCHEMES, memberRequest, once, sha } from './agent';
 import { listLeads, requestColumns, type RequestRow } from './service';
@@ -83,7 +84,7 @@ export function basePrompt(base: BaseDesign | null, facts: SpatialState['fixedFa
     softStyle: base.softStyle ? styles.find(style => style.id === base.softStyle!.styleId)?.name ?? base.softStyle.styleId : null };
 }
 
-export type VersionResult = { status: 'version'; id: string; n: number; diff: SchemeDiff; issues: SchemeCandidateIssue[] }
+export type VersionResult = { status: 'version'; id: string; n: number; diff: SchemeDiff; issues: SchemeCandidateIssue[]; floors: number }
   | { status: 'rejected'; message: string; issues: SchemeCandidateIssue[] } | { status: 'same'; label: string };
 
 /**
@@ -94,7 +95,8 @@ export async function saveVersionInTransaction(client: PoolClient, input: { conv
   base: VersionBase | null; baseDesign: BaseDesign | null; baseRevision: number; decision: SchemeDecision; renderQueue?: PgBoss }): Promise<VersionResult> {
   const tx = orm(client);
   const [existing] = await tx.select().from(schemeVersions).where(eq(schemeVersions.taskId, input.taskId));
-  if (existing) return { status: 'version', id: existing.id, n: existing.n, diff: existing.diff as SchemeDiff, issues: (existing.report as { issues: SchemeCandidateIssue[] }).issues };
+  if (existing) return { status: 'version', id: existing.id, n: existing.n, diff: existing.diff as SchemeDiff, issues: (existing.report as { issues: SchemeCandidateIssue[] }).issues,
+    floors: Math.max(1, (existing.floorRenders as FloorRender[]).length) };
   const [row] = await tx.select(requestColumns).from(finishRequests).where(eq(finishRequests.projectId, input.projectId)) as RequestRow[];
   const [project] = await tx.select({ revision: projects.revision, snapshot: projects.snapshot }).from(projects).where(eq(projects.id, input.projectId));
   if (!row || project.revision !== input.baseRevision) throw new DomainError('REVISION_CONFLICT', '项目已有新修订，本轮结果未保存；请重新发起。', 409);
@@ -116,11 +118,11 @@ export async function saveVersionInTransaction(client: PoolClient, input: { conv
   await tx.insert(schemeVersions).values({ id, conversationId: input.conversationId, requestId: row.id, projectId: input.projectId, taskId: input.taskId, n,
     base: input.base, baseRevision: project.revision, name: input.decision.name, summary: input.decision.summary, surfaceDesign: resolved.design,
     report: { adoptable: true, issues: resolved.issues }, softStyle, softChoices: resolved.choices, diff, createdBy: input.actorId });
-  const renderId = await enqueueSchemeRender(client, { projectId: input.projectId, actorId: input.actorId, projectRevision: project.revision, kind: 'scheme-candidate',
+  const { renderId, floorRenders } = await enqueueSchemeRenders(client, { projectId: input.projectId, actorId: input.actorId, projectRevision: project.revision, kind: 'scheme-candidate',
     state: spatialStateSchema.parse(styledState({ ...state, surfaceDesign: resolved.design }, resolved.style)), scheme: { schemeId: id, revision: 1 },
     label: `工作方案 v${n} ${input.decision.name} · ${resolved.style.name}` }, input.renderQueue);
-  await tx.update(schemeVersions).set({ renderId }).where(eq(schemeVersions.id, id));
-  return { status: 'version', id, n, diff, issues: resolved.issues };
+  await tx.update(schemeVersions).set({ renderId, floorRenders }).where(eq(schemeVersions.id, id));
+  return { status: 'version', id, n, diff, issues: resolved.issues, floors: Math.max(1, floorRenders.length) };
 }
 
 /** The versions of a conversation, oldest first, with their renders and soft styles. */
@@ -129,7 +131,7 @@ export async function versionViews(client: PoolClient, row: RequestRow, conversa
   const rows = await tx.select().from(schemeVersions).where(eq(schemeVersions.conversationId, conversationId)).orderBy(asc(schemeVersions.n));
   if (!rows.length) return [];
   const [project] = await tx.select({ revision: projects.revision }).from(projects).where(eq(projects.id, row.project_id));
-  const renders = await renderStatuses(row.project_id, rows.flatMap(v => v.renderId ? [v.renderId] : []), client);
+  const renders = await renderStatuses(row.project_id, rows.flatMap(v => [...v.renderId ? [v.renderId] : [], ...(v.floorRenders as FloorRender[]).map(f => f.renderId)]), client);
   const catalog = await softStyleCatalog(client, row.workspace_id);
   const summary = (ref: SoftStyleReference | null) => {
     const style = ref && catalog.find(e => e.style.id === ref.styleId && e.style.version === ref.styleVersion)?.style;
@@ -141,8 +143,7 @@ export async function versionViews(client: PoolClient, row: RequestRow, conversa
       name: v.name, summary: v.summary, surfaceDesign: v.surfaceDesign as SurfaceDesign, issues: (v.report as { issues: SchemeCandidateIssue[] }).issues,
       softStyle: summary(v.softStyle as SoftStyleReference), softChoices: (v.softChoices as SoftStyleReference[]).map(summary).filter((x): x is NonNullable<typeof x> => !!x),
       diff: v.diff as SchemeDiff, adoptedSchemeId: v.adoptedSchemeId, createdAt: v.createdAt.toISOString(),
-      render: render ? { id: render.id, status: render.status, width: render.width, height: render.height, error: render.error, imageHref: render.status === 'completed' ? render.contentHref : null,
-        label: render.label, updatedAt: render.updatedAt, trace: { snapshotHash: render.snapshotHash, assetVersion: render.assetVersion, rendererVersion: render.rendererVersion } } : null };
+      render: render ? stillView(render) : null, floorRenders: floorStills(v.floorRenders as FloorRender[], renders) };
   });
 }
 
@@ -179,25 +180,26 @@ export async function adoptSchemeVersion(principal: Principal, workspaceId: stri
       const adopted = await adoptionOf(client, version.conversationId);
       const [target] = adopted ? await tx.select({ id: finishSchemes.id, revision: finishSchemes.revision, pending: finishSchemes.pendingReview, ordinal: finishSchemes.ordinal })
         .from(finishSchemes).where(eq(finishSchemes.id, adopted.schemeId)).for('update') : [];
-      const render = (schemeId: string, revision: number, label: string) => enqueueSchemeRender(client, { projectId: row.project_id, actorId: userId, projectRevision: project.revision,
+      // K06-9: the lead scheme gets its own stills per storey, the same storeys as the version's.
+      const render = (schemeId: string, revision: number, label: string) => enqueueSchemeRenders(client, { projectId: row.project_id, actorId: userId, projectRevision: project.revision,
         state: spatialStateSchema.parse(styledState({ ...state, surfaceDesign: design }, style)), scheme: { schemeId, revision }, label: `${label} · ${style.name}` }, deps.renderQueue);
       const change = { agentVersion: { conversationId: version.conversationId, n: version.n, versionId: version.id } };
       let schemeId: string;
       if (target?.pending) {
         schemeId = target.id;
-        const revision = target.revision + 1, renderId = await render(schemeId, revision, `方案 ${String.fromCharCode(64 + target.ordinal)} ${version.name}`);
+        const revision = target.revision + 1, { renderId, floorRenders } = await render(schemeId, revision, `方案 ${String.fromCharCode(64 + target.ordinal)} ${version.name}`);
         await tx.update(finishSchemes).set({ name: version.name, summary: version.summary, surfaceDesign: design, report, softStyle: ref, softChoices: version.softChoices,
-          revision, renderId, updatedAt: sql`now()` }).where(eq(finishSchemes.id, schemeId));
-        await tx.insert(finishSchemeRevisions).values({ schemeId, revision, surfaceDesign: design, report, renderId, softStyle: ref, change, createdBy: userId });
+          revision, renderId, floorRenders, updatedAt: sql`now()` }).where(eq(finishSchemes.id, schemeId));
+        await tx.insert(finishSchemeRevisions).values({ schemeId, revision, surfaceDesign: design, report, renderId, floorRenders, softStyle: ref, change, createdBy: userId });
       } else {
         const [{ last }] = await tx.select({ last: sql<number>`coalesce(max(${finishSchemes.ordinal}), 0)::int` }).from(finishSchemes).where(eq(finishSchemes.requestId, row.id));
         if (last >= MAX_SCHEMES) throw new DomainError('SCHEMES_FULL', `这条线索已有 ${MAX_SCHEMES} 套方案，不能再添加。`, 409);
         schemeId = randomUUID();
         await tx.insert(finishSchemes).values({ id: schemeId, requestId: row.id, ordinal: last + 1, name: version.name, summary: version.summary, surfaceDesign: design, report,
           softStyle: ref, softChoices: version.softChoices, pendingReview: true });
-        const renderId = await render(schemeId, 1, `方案 ${String.fromCharCode(64 + last + 1)} ${version.name}`);
-        await tx.update(finishSchemes).set({ renderId }).where(eq(finishSchemes.id, schemeId));
-        await tx.insert(finishSchemeRevisions).values({ schemeId, revision: 1, surfaceDesign: design, report, renderId, softStyle: ref, change, createdBy: userId });
+        const { renderId, floorRenders } = await render(schemeId, 1, `方案 ${String.fromCharCode(64 + last + 1)} ${version.name}`);
+        await tx.update(finishSchemes).set({ renderId, floorRenders }).where(eq(finishSchemes.id, schemeId));
+        await tx.insert(finishSchemeRevisions).values({ schemeId, revision: 1, surfaceDesign: design, report, renderId, floorRenders, softStyle: ref, change, createdBy: userId });
       }
       await tx.update(schemeVersions).set({ adoptedSchemeId: schemeId, adoptedBy: userId, adoptedAt: sql`clock_timestamp()` }).where(eq(schemeVersions.id, version.id));
       await tx.update(finishRequests).set({ updatedAt: sql`now()` }).where(eq(finishRequests.id, row.id));

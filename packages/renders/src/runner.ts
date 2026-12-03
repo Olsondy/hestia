@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { DomainError } from '../../contracts/src/project';
 import { orm, transaction } from '../../persistence/src/client';
 import { projectRenders, renderAttempts, resources } from '../../persistence/src/schema';
 import { privateStore, type PrivateFileStore } from '../../files/src/storage';
 import type { RenderRow } from './service';
-import { renderArtifact, schemeShot } from './image';
+import { encodeStill, renderArtifact, schemeShot, type Still } from './image';
+import { floorShot } from './shots';
+import { PREVIEW_WIDTH } from './output';
 import { hash, bytesHash, renderVersions } from './versions';
 import { RENDER_LEASE_SECONDS } from './queue';
 import { resourceKey } from '../../files/src/keys';
@@ -16,7 +18,8 @@ import { resourceKey } from '../../files/src/keys';
 // label an old in-memory renderer with newer source files' fingerprints after a hot edit.
 const loadedVersions = renderVersions();
 
-export type RenderClaim = { render: RenderRow; generation: number; resourceId: string; key: string };
+/** `preview`: the 1280-wide copy of a wider still (K06-9), a second resource published with the still. */
+export type RenderClaim = { render: RenderRow; generation: number; resourceId: string; key: string; preview: { resourceId: string; key: string } | null };
 async function locked(client: PoolClient, id: string) {
   const [row] = await orm(client).select().from(projectRenders).where(eq(projectRenders.id, id)).for('update');
   if (!row) throw new DomainError('NOT_FOUND', '静态成果不存在。', 404); return row as RenderRow;
@@ -44,26 +47,36 @@ export async function claimRender(id: string): Promise<RenderClaim | null> {
       await tx.update(projectRenders).set({ status: 'failed', leaseUntil: null, error: { code: 'RETRY_LIMIT', message: '生成失败并达到重试上限，可重新发起。' },
         updatedAt: sql`now()` }).where(eq(projectRenders.id, id)); return null;
     }
-    const generation = row.generation + 1, resourceId = randomUUID(), key = await resourceKey(tx, row.projectId, resourceId, 'png');
-    await tx.insert(resources).values({ id: resourceId, projectId: row.projectId, objectKey: key, mediaType: 'image/png', state: 'pending' });
+    const generation = row.generation + 1, webp = !!row.output, mediaType = webp ? 'image/webp' : 'image/png', extension = webp ? 'webp' : 'png';
+    const resourceId = randomUUID(), key = await resourceKey(tx, row.projectId, resourceId, extension);
+    await tx.insert(resources).values({ id: resourceId, projectId: row.projectId, objectKey: key, mediaType, state: 'pending' });
+    let preview: RenderClaim['preview'] = null;
+    if (row.output && row.output.width > PREVIEW_WIDTH) {
+      const previewId = randomUUID(), previewKey = await resourceKey(tx, row.projectId, previewId, 'webp');
+      await tx.insert(resources).values({ id: previewId, projectId: row.projectId, objectKey: previewKey, mediaType: 'image/webp', state: 'pending' });
+      preview = { resourceId: previewId, key: previewKey };
+    }
     await tx.insert(renderAttempts).values({ renderId: id, generation, resourceId });
     await tx.update(projectRenders).set({ status: 'running', generation, attempts: sql`${projectRenders.attempts}+1`,
       leaseUntil: sql`clock_timestamp()+make_interval(secs => ${RENDER_LEASE_SECONDS})`, error: null, updatedAt: sql`now()` }).where(eq(projectRenders.id, id));
-    return { render: row, generation, resourceId, key };
+    return { render: row, generation, resourceId, key, preview };
   });
 }
-export async function publishRender(claim: RenderClaim, bytes: Uint8Array, store: PrivateFileStore) {
+export async function publishRender(claim: RenderClaim, still: Uint8Array | Still, store: PrivateFileStore) {
   // Each generation owns a different key. A late upload cannot overwrite a published generation.
-  const imageHash = bytesHash(bytes), metadata = await sharp(bytes).metadata();
-  if (metadata.format !== 'png' || !metadata.width || !metadata.height || metadata.width > 4096 || metadata.height > 4096 || bytes.byteLength > 24 * 1024 * 1024)
+  const { bytes, preview } = still instanceof Uint8Array ? { bytes: still, preview: null } : still;
+  const imageHash = bytesHash(bytes), metadata = await sharp(bytes).metadata(), format = claim.render.output ? 'webp' : 'png';
+  if (metadata.format !== format || !metadata.width || !metadata.height || metadata.width > 4096 || metadata.height > 4096 || bytes.byteLength > 24 * 1024 * 1024)
     throw new DomainError('INVALID_RENDER_OUTPUT', '生成文件格式或尺寸不正确。');
   await transaction(client => fence(client, claim));
   await store.put(claim.key, bytes);
   if (bytesHash(await store.read(claim.key)) !== imageHash) throw new Error('Uploaded render digest mismatch');
+  const previewId = claim.preview && preview ? claim.preview.resourceId : null;
+  if (claim.preview && preview) await store.put(claim.preview.key, preview);
   await transaction(async (client, tx) => {
     await fence(client, claim);
-    await tx.update(resources).set({ state: 'ready' }).where(and(eq(resources.id, claim.resourceId), eq(resources.projectId, claim.render.projectId)));
-    await tx.update(projectRenders).set({ status: 'completed', resourceId: claim.resourceId, width: metadata.width, height: metadata.height, imageHash,
+    await tx.update(resources).set({ state: 'ready' }).where(and(inArray(resources.id, previewId ? [claim.resourceId, previewId] : [claim.resourceId]), eq(resources.projectId, claim.render.projectId)));
+    await tx.update(projectRenders).set({ status: 'completed', resourceId: claim.resourceId, previewResourceId: previewId, width: metadata.width, height: metadata.height, imageHash,
       leaseUntil: null, error: null, updatedAt: sql`now()` }).where(eq(projectRenders.id, claim.render.id));
   });
 }
@@ -79,14 +92,18 @@ export async function runRender(id: string, options: { store?: PrivateFileStore;
       throw new DomainError('RENDER_VERSION_CHANGED', '生成规则已更新，请按当前规则重新生成。', 409);
     if (hash({ scene: row.snapshot, source: row.source, scale: row.scale, synthetic: row.synthetic }) !== row.snapshotHash)
       throw new DomainError('SNAPSHOT_MISMATCH', '来源快照校验失败。', 409);
-    const preset = row.source.kind === 'scheme' || row.source.kind === 'scheme-candidate' ? schemeShot(row.snapshot) : undefined;
-    const bytes = await (options.render ?? renderArtifact)(row.snapshot, row.label,
+    const scheme = row.source.kind === 'scheme' || row.source.kind === 'scheme-candidate' ? row.source : null;
+    // K06-9: a per-floor still is shot from its storey's main tiled room; the frozen snapshot decides, so a retry frames the same.
+    const preset = scheme?.levelId !== undefined ? floorShot(row.snapshot, scheme.levelId) : scheme ? schemeShot(row.snapshot) : undefined;
+    if (scheme?.levelId !== undefined && !preset) throw new DomainError('NO_FLOOR_SHOT', '这一层没有可用的室内机位。', 409);
+    const settings = { ...preset ? { preset } : {}, ...row.output ? { quality: row.output.quality, width: row.output.width } : {} };
+    const png = await (options.render ?? renderArtifact)(row.snapshot, row.label,
       `项目修订 ${row.source.projectRevision}　快照 ${row.snapshotHash.slice(0, 12)}　资产 ${row.assetVersion.slice(0, 8)}　渲染 ${row.rendererVersion.slice(0, 8)}`,
-      undefined, preset ? { preset } : undefined);
+      undefined, Object.keys(settings).length ? settings : undefined);
     const after = await renderVersions();
     if (after.assetVersion !== versions.assetVersion || after.rendererVersion !== versions.rendererVersion)
       throw new DomainError('RENDER_VERSION_CHANGED', '生成期间规则已更新，请重新生成。', 409);
-    await publishRender(claim, bytes, options.store ?? privateStore());
+    await publishRender(claim, await encodeStill(png, row.output), options.store ?? privateStore());
   } catch (error) {
     const retry = await transaction(async (client, tx) => {
       const row = await locked(client, id);

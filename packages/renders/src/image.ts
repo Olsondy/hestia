@@ -7,6 +7,8 @@ import { renderSnapshotToPng, type RenderOptions } from '../../scene-runtime/src
 import { cameraPresets } from '../../scene-runtime/src/cameras';
 import type { SceneView } from '../../scene-runtime/src/scene';
 import { fontFile } from './versions';
+import type { RenderOutput } from '../../contracts/src/renders';
+import { PREVIEW_WIDTH } from './output';
 
 const pango = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 /**
@@ -45,4 +47,13 @@ export async function renderArtifact(scene: SceneSnapshot, label: string, source
   const temporary = await mkdtemp(path.join(os.tmpdir(), 'hestia-render-')), output = path.join(temporary, 'canvas.png');
   try { await renderSnapshotToPng(scene, output, undefined, view, options); return await labelPng(await readFile(output), label, sourceLine); }
   finally { await unlink(output).catch(error => { if (error.code !== 'ENOENT') throw error; }); await rmdir(temporary); }
+}
+/** Encoded still: PNG for stills without output settings (personal project stills), WebP plus a preview copy for scheme stills. */
+export type Still = { bytes: Uint8Array; preview: Uint8Array | null };
+/** Scheme stills (with output settings) become WebP, and a wider still also a 1280-wide preview; others stay PNG. */
+export async function encodeStill(png: Uint8Array, output: RenderOutput | null): Promise<Still> {
+  if (!output) return { bytes: png, preview: null };
+  const bytes = new Uint8Array(await sharp(png).webp({ quality: 90 }).toBuffer());
+  const preview = output.width > PREVIEW_WIDTH ? new Uint8Array(await sharp(png).resize({ width: PREVIEW_WIDTH }).webp({ quality: 84 }).toBuffer()) : null;
+  return { bytes, preview };
 }

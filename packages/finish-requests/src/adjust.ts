@@ -9,7 +9,7 @@ import { finishRequestEvents, finishRequestOperations, finishRequests, finishSch
 import type { Principal } from '../../workspaces/src/access';
 import { workspaceStones } from '../../finishes/src/catalog';
 import { inspectSurfaceDesign, stoneKey } from '../../finishes/src/plan';
-import { enqueueSchemeRender } from '../../renders/src/service';
+import { enqueueSchemeRenders, type FloorRender } from '../../renders/src/service';
 import { softStyleVersion } from '../../soft-styles/src/catalog';
 import { styledState } from '../../soft-styles/src/state';
 import type { SoftStyleReference } from '../../contracts/src/soft-styles';
@@ -57,15 +57,15 @@ async function projectState(client: PoolClient, projectId: string) {
 }
 /** A new revision with this surface design and soft style (K02: the scheme's style unless given). Rendered unless re-using an image. */
 async function saveRevision(client: PoolClient, row: RequestRow, scheme: SchemeRow, design: SurfaceDesign, report: SchemeRow['report'], userId: string,
-  change: unknown, renderId: string | null, deps: RequestDeps, softStyle: SoftStyleReference | null = scheme.soft_style) {
+  change: unknown, reuse: { renderId: string; floorRenders: FloorRender[] } | null, deps: RequestDeps, softStyle: SoftStyleReference | null = scheme.soft_style) {
   const revision = scheme.revision + 1, { revision: projectRevision, state } = await projectState(client, row.project_id);
-  const style = !renderId && softStyle ? (await softStyleVersion(client, row.workspace_id, softStyle)).style : null;
-  const render = renderId ?? await enqueueSchemeRender(client, { projectId: row.project_id, actorId: userId, projectRevision,
+  const style = !reuse && softStyle ? (await softStyleVersion(client, row.workspace_id, softStyle)).style : null;
+  const { renderId: render, floorRenders } = reuse ?? await enqueueSchemeRenders(client, { projectId: row.project_id, actorId: userId, projectRevision,
     state: spatialStateSchema.parse(styledState({ ...state, surfaceDesign: design }, style)), scheme: { schemeId: scheme.id, revision },
     label: `方案 ${scheme.name} · 调整 ${revision}${style ? ` · ${style.name}` : ''}` }, deps.renderQueue);
   const tx = orm(client);
-  await tx.update(finishSchemes).set({ revision, surfaceDesign: design, report, renderId: render, softStyle, updatedAt: sql`now()` }).where(eq(finishSchemes.id, scheme.id));
-  await tx.insert(finishSchemeRevisions).values({ schemeId: scheme.id, revision, surfaceDesign: design, report, renderId: render, softStyle, change, createdBy: userId });
+  await tx.update(finishSchemes).set({ revision, surfaceDesign: design, report, renderId: render, floorRenders, softStyle, updatedAt: sql`now()` }).where(eq(finishSchemes.id, scheme.id));
+  await tx.insert(finishSchemeRevisions).values({ schemeId: scheme.id, revision, surfaceDesign: design, report, renderId: render, floorRenders, softStyle, change, createdBy: userId });
   await tx.update(finishRequests).set({ updatedAt: sql`now()` }).where(eq(finishRequests.id, row.id));
 }
 
@@ -174,12 +174,13 @@ export async function undoSchemeAdjustment(principal: Principal, slug: string, r
     if (scheme.revision !== value.expectedRevision) throw new DomainError('SCHEME_REVISION_CONFLICT', '方案已有新版本，请刷新后再撤回。', 409);
     // Each revision records the revision it was derived from (`parent`); undo returns to that content, so repeated
     // undo keeps stepping back through real adjustments.
-    type Revision = { revision: number; surface_design: SurfaceDesign; report: SchemeRow['report']; render_id: string | null; change: { parent?: number } | null; soft_style: SoftStyleReference | null };
+    type Revision = { revision: number; surface_design: SurfaceDesign; report: SchemeRow['report']; render_id: string | null; floor_renders: FloorRender[]; change: { parent?: number } | null; soft_style: SoftStyleReference | null };
     const revisions = await orm(client).select({ revision: finishSchemeRevisions.revision, surface_design: finishSchemeRevisions.surfaceDesign, report: finishSchemeRevisions.report,
-      render_id: finishSchemeRevisions.renderId, change: finishSchemeRevisions.change, soft_style: finishSchemeRevisions.softStyle }).from(finishSchemeRevisions).where(eq(finishSchemeRevisions.schemeId, scheme.id)) as Revision[];
+      render_id: finishSchemeRevisions.renderId, floor_renders: finishSchemeRevisions.floorRenders, change: finishSchemeRevisions.change, soft_style: finishSchemeRevisions.softStyle }).from(finishSchemeRevisions).where(eq(finishSchemeRevisions.schemeId, scheme.id)) as Revision[];
     const latest = revisions.find(r => r.revision === scheme.revision), target = revisions.find(r => r.revision === latest?.change?.parent);
     if (!target) throw new DomainError('NOTHING_TO_UNDO', '已经是最初的方案。', 409);
-    await saveRevision(client, row, scheme, target.surface_design, target.report, userId, { parent: target.change?.parent, undoOf: scheme.revision }, target.render_id, deps,
+    await saveRevision(client, row, scheme, target.surface_design, target.report, userId, { parent: target.change?.parent, undoOf: scheme.revision },
+      target.render_id ? { renderId: target.render_id, floorRenders: target.floor_renders } : null, deps,
       target.soft_style);
     return { schemeId: scheme.id };
   });

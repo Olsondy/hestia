@@ -279,7 +279,7 @@ function WaitView({ request: r, converting = false, onPeek }: { request: FinishR
       <h1 className="page-title">{converting ? '正在识别图纸' : '正在排版出图'}</h1>
       <p className="lede">{converting ? `正在读取「${r.drawingName ?? '图纸'}」的图层、墙体与楼层，识别后直接排版出图。` : `按你选择的 ${r.finishes.length} 处饰面和石材计算整块与切块，再渲染效果图。`}{converting ? '每张约 1–2 分钟' : pace}，可以离开此页，完成后在「项目」里查看。</p>
       <div className="renders">{slots.map(s => { const state = slotState(s);
-        return <div key={s.id} className="render-slot" data-state={state}>{state === 'done' && s.render?.imageHref && <img src={s.render.imageHref} alt=""/>}<span className="num">方案 {letter(s)}{slotNote(s, state)}</span></div>; })}</div>
+        return <div key={s.id} className="render-slot" data-state={state}>{state === 'done' && s.render?.imageHref && <img src={s.render.previewHref ?? s.render.imageHref} alt=""/>}<span className="num">方案 {letter(s)}{slotNote(s, state)}</span></div>; })}</div>
       <div className="bar" role="progressbar" aria-label="出图进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(k * 100)}><i style={{ width: `${k * 100}%` }}/></div>
       <p className="meta num" style={{ marginTop: 8 }}>{converting ? '转换中' : [`已完成 ${done} / ${total}`, failed ? `${failed} 张出图失败` : '', `已等待 ${clock(waited)}`].filter(Boolean).join(' · ')}</p>
       <ol className="timeline">{steps.map((t, i) => <li key={t} data-state={i < at ? 'done' : i === at ? 'now' : 'todo'}><i aria-hidden="true">{i < at ? <Icon name="check" size={13}/> : null}</i><div><b>{t}</b></div></li>)}</ol>
@@ -456,8 +456,11 @@ export function ResultView({ request: r, preview, onGate, loadScene }: { request
 // The image URL of a scheme always serves its current revision, and is unavailable while a new revision renders.
 // Keep the last finished image per scheme so a re-render shows the previous revision (blurred by the caller) instead of a blank stage.
 const lastImages = new Map<string, { revision: number; url: string }>();
+/** K06-9: phones (and narrow windows) load the 1280-wide copy of a wider still; wide screens load the still itself. */
+const stillHref = (render: FinishSchemeView['render']) => render?.previewHref && typeof window !== 'undefined'
+  && window.innerWidth * (window.devicePixelRatio || 1) <= 1440 ? render.previewHref : render?.imageHref;
 function SchemeImage({ scheme, alt, className = 'stage__img' }: { scheme: FinishSchemeView; alt: string; className?: string }) {
-  const href = scheme.render?.imageHref, failed = scheme.render?.status === 'failed';
+  const href = stillHref(scheme.render), failed = scheme.render?.status === 'failed';
   const [url, setUrl] = useState(() => lastImages.get(scheme.id)?.url ?? null);
   // A finished still is *downloaded* here, which is not the same as being rendered: say which, time out, retry.
   const [load, setLoad] = useState<'idle' | 'loading' | 'error'>('idle'), [attempt, setAttempt] = useState(0);

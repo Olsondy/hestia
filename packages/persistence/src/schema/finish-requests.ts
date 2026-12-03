@@ -69,6 +69,8 @@ export const finishSchemes = pgTable("finish_schemes", {
 	surfaceDesign: jsonb("surface_design").notNull(),
 	report: jsonb().notNull(),
 	renderId: uuid("render_id"),
+	/** K06-9: one still per tiled storey, `[{ levelId, renderId }]` in storey order; `renderId` stays the default still. */
+	floorRenders: jsonb("floor_renders").default([]).notNull(),
 	/** Current soft style (K02) and the 2–3 styles the customer may switch between, as `{ styleId, styleVersion }`. */
 	softStyle: jsonb("soft_style"),
 	softChoices: jsonb("soft_choices").default([]).notNull(),
@@ -246,6 +248,8 @@ export const finishSchemeRevisions = pgTable("finish_scheme_revisions", {
 	surfaceDesign: jsonb("surface_design").notNull(),
 	report: jsonb().notNull(),
 	renderId: uuid("render_id"),
+	/** K06-9: one still per tiled storey, `[{ levelId, renderId }]` in storey order; `renderId` stays the default still. */
+	floorRenders: jsonb("floor_renders").default([]).notNull(),
 	/** Soft style of this revision (K02), `{ styleId, styleVersion }`; null for schemes made before soft styles. */
 	softStyle: jsonb("soft_style"),
 	change: jsonb(),
@@ -293,6 +297,8 @@ export const schemeVersions = pgTable("scheme_versions", {
 	/** Finishes and soft style that differ from the base. */
 	diff: jsonb().notNull(),
 	renderId: uuid("render_id"),
+	/** K06-9: one still per tiled storey, `[{ levelId, renderId }]` in storey order; `renderId` stays the default still. */
+	floorRenders: jsonb("floor_renders").default([]).notNull(),
 	adoptedSchemeId: uuid("adopted_scheme_id"),
 	adoptedBy: text("adopted_by"),
 	adoptedAt: timestamp("adopted_at", { withTimezone: true, mode: 'date' }),

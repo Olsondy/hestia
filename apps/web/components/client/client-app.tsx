@@ -253,7 +253,7 @@ function ProjectsView() {
 }
 function ProjectCard({ request }: { request: FinishRequestView }) {
   const { base, entry } = useClient();
-  const status = requestStatus(request), image = request.schemes.find(s => s.render?.imageHref)?.render?.imageHref;
+  const status = requestStatus(request), still = request.schemes.find(s => s.render?.imageHref)?.render, image = still?.previewHref ?? still?.imageHref;
   const catalog = useQuery({ queryKey: ['catalog', entry], queryFn: () => clientApi(entry).catalog(), staleTime: 5 * 60_000 });
   const plan = catalog.data?.demoVilla.plan;
   return <Link className="project" href={`${base}/r/${request.id}`}>

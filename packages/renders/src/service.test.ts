@@ -150,6 +150,21 @@ test('content digest mismatch fails closed and the label covers all uncalibrated
   assert.match(artifactLabel({ kind: 'candidate', revision: 3 }, 'synthetic', true), /合成示例/);
 });
 
+test('K06-9: a still with output settings publishes WebP at its width with a 1280-wide preview, both readable', async () => {
+  const p = await create(), image = await createRender(owner, p.id, request(), boss);
+  await pool.query(`UPDATE project_renders SET output='{"quality":"ultra","width":2560,"format":"webp"}' WHERE id=$1`, [image.id]);
+  let asked: unknown;
+  const wide = await sharp({ create: { width: 2560, height: 160, channels: 4, background: '#b2bca0' } }).png().toBuffer();
+  await runRender(image.id, { store, render: async (...args) => { asked = args[4]; return wide; } });
+  assert.deepEqual(asked, { quality: 'ultra', width: 2560 }, 'the frozen settings drive the renderer');
+  const done = await getRender(owner, p.id, image.id);
+  assert.deepEqual([done.status, done.width, done.output?.width, done.previewHref], ['completed', 2560, 2560, `${done.contentHref}?size=preview`]);
+  const full = await sharp(await readRender(owner, p.id, image.id, store)).metadata(), preview = await sharp(await readRender(owner, p.id, image.id, store, 'preview')).metadata();
+  assert.deepEqual([full.format, full.width, preview.format, preview.width], ['webp', 2560, 'webp', 1280]);
+  const { rows } = await pool.query("SELECT media_type FROM resources WHERE id IN ($1,$2) AND state='ready' ORDER BY media_type", [done.resourceId, (await pool.query('SELECT preview_resource_id FROM project_renders WHERE id=$1', [image.id])).rows[0].preview_resource_id]);
+  assert.deepEqual(rows.map(r => r.media_type), ['image/webp', 'image/webp']);
+});
+
 test('a queued render whose row was deleted (project removed) ends its job instead of retrying', async () => {
   assert.equal(await claimRender(randomUUID()), null);
   await runRender(randomUUID(), { store });

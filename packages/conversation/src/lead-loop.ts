@@ -252,7 +252,7 @@ async function finishLeadTurn(claim: TaskClaim, world: TurnWorld, steps: Step[],
       const result = await saveVersionInTransaction(client, { conversationId: row.conversation_id!, projectId: row.project_id, taskId: row.id, actorId: row.actor_id,
         base: conversation.base ?? null, baseDesign: world.baseDesign, baseRevision: row.expected_revision, decision });
       await fenced(client, claim);
-      if (result.status === 'version') await appendEvent(client, row.id, 'step', { kind: 'render', title: '出图', summary: `v${result.n} · 效果图已排队`, status: 'done',
+      if (result.status === 'version') await appendEvent(client, row.id, 'step', { kind: 'render', title: '出图', summary: `v${result.n} · ${result.floors > 1 ? `${result.floors} 层效果图已排队` : '效果图已排队'}`, status: 'done',
         finishIds: [], points: [], version: result.n, seq: steps.length + 1, elapsedMs: 0, generation: claim.generation, intentVersion: intentOf(row) });
       if (result.status === 'version') outcome = { kind: 'scheme_version', message: `已生成 v${result.n}，正在出图；客户看不到，采用后才会成为待审方案。`,
         version: { id: result.id, n: result.n }, schemeIssues: result.issues };

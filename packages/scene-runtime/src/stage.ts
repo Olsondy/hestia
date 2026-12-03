@@ -163,7 +163,9 @@ export class RenderStage {
 
   private applyQuality() {
     const q = this.quality, renderer = this.renderer;
-    renderer.setPixelRatio(this.tier === 'ultra' ? 2 : Math.min(typeof window === 'undefined' ? 1 : window.devicePixelRatio, q.pixelRatio));
+    // Ultra draws at 2x or the device scale, whichever is higher (a 2560-wide still is a 1280 page at scale 2).
+    const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio;
+    renderer.setPixelRatio(this.tier === 'ultra' ? Math.max(2, dpr) : Math.min(dpr, q.pixelRatio));
     renderer.shadowMap.enabled = q.shadowMapSize > 0;
     this.sun.castShadow = q.shadowMapSize > 0;
     if (q.shadowMapSize && this.sun.shadow.mapSize.x !== q.shadowMapSize) {

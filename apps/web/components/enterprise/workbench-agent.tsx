@@ -2,7 +2,7 @@
 // 线索工作台的 Agent 助手（W07，ADR-0019），按定稿原型实现：右侧悬浮面板，对话为流式，关页后回来可看到进行中的任务与结果。
 // Agent 只在企业石材库与软装目录内出整体方案；改了方案的一轮自动存为工作方案的新版本（K06-4，ADR-0021），客户看不到，
 // 成员采用某一版后成为待审方案，再发布。
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FinishSchemeView, LeadView } from '../../../../packages/contracts/src/finish-requests';
@@ -15,11 +15,13 @@ import { ModelPicker, ModelQuota } from './model-picker';
 import { enterpriseModelsOf } from './workbench-settings';
 import { Note, roProps, useWorkbench } from './workbench-app';
 import { Modal } from './workbench-share';
-import { RunBlock, stepsOf, type StepView } from './workbench-process';
+import { levelsOf, RunBlock, stepsOf, type StepView } from './workbench-process';
 import { ReplyText } from './reply-text';
 
 // ---------- 工作方案与版本（K06-4） ----------
-const rendering = (v: SchemeVersionView) => !!v.render && ['queued', 'running', 'retry_wait'].includes(v.render.status);
+/** K06-9: a still (default or any storey's) is still being made. */
+export const pending = (still: { status: string } | null | undefined) => !!still && ['queued', 'running', 'retry_wait'].includes(still.status);
+const rendering = (v: SchemeVersionView) => pending(v.render) || v.floorRenders.some(pending);
 export const conversationKey = (leadId: string) => ['lead-conversation', leadId];
 /** The lead's open conversation: its turns, its working scheme's versions and the latest adoption. Polls while a version renders. */
 export function useConversation(lead: LeadView, enabled = true) {
@@ -33,7 +35,7 @@ export type Shown = FinishSchemeView & { version?: SchemeVersionView };
 export const asScheme = (v: SchemeVersionView): Shown => ({ id: v.id, ordinal: 0, name: v.name, summary: v.summary, revision: 1, adoptable: true,
   issues: v.issues.filter(i => i.severity === 'hint').map(i => ({ code: i.code, objectId: i.objectId ?? '', message: i.message })),
   surfaceDesign: { ...v.surfaceDesign, stones: v.surfaceDesign.stones.map(stone => ({ ...stone, name: stone.name.replace(/（示意）$/, '') })) },
-  render: v.render, softStyle: v.softStyle, softChoices: v.softChoices, pendingReview: false, version: v });
+  render: v.render, floorRenders: v.floorRenders, softStyle: v.softStyle, softChoices: v.softChoices, pendingReview: false, version: v });
 /** 「v2」for versions, 「方案 D」's letter for schemes. */
 export const labelOf = (s: Shown) => s.version ? `v${s.version.n}` : String.fromCharCode(64 + s.ordinal);
 export const letterOf = (lead: LeadView, schemeId: string | undefined) => { const s = lead.schemes.find(x => x.id === schemeId); return s ? String.fromCharCode(64 + s.ordinal) : '?'; };
@@ -95,7 +97,7 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
   /** K06-6: the turn (task id) a scheme was traced to; highlighted and scrolled into view. */ target: string | null }) {
   const { workspace, base } = useWorkbench(), queries = useQueryClient(), project = lead.projectId;
   const leadBase = `/api/workspaces/${workspace.id}/leads/${lead.id}`;
-  const conversation = useConversation(lead);
+  const conversation = useConversation(lead), floors = useMemo(() => new Map(levelsOf(lead.finishes)), [lead.finishes]);
   const turns = conversation.data?.turns ?? [], versions = conversation.data?.versions ?? [], adopted = conversation.data?.adopted ?? null;
   const models = useQuery({ queryKey: ['enterprise-models', workspace.id], queryFn: () => enterpriseModelsOf(workspace.id), staleTime: 30_000 });
   const latest = turns.at(-1);
@@ -184,7 +186,7 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
         : conversation.error ? <Note kind="danger" title="对话读取失败">{(conversation.error as Error).message}</Note>
           : !lines.length && block !== 'none' && <p className="agent-intro">说出客户的要求，Agent 在企业石材库与软装目录内出整体方案（硬装 + 软装）。改了方案就存为工作方案的新版本，客户看不到，由你决定采用哪一版。</p>}
       {lines.map(line => line.role === 'me' ? <div key={line.key} className={`msg msg--me${line.task?.id === target ? ' msg--target' : ''}`}>{line.text}</div>
-        : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} version={versionOf(line.task?.conversation?.outcome?.version?.id)} target={line.task?.id === target}
+        : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} version={versionOf(line.task?.conversation?.outcome?.version?.id)} target={line.task?.id === target} floors={floors}
           adopted={adopted} ro={ro} onShow={onShow} onAdopt={onAdopt} steps={line.current ? steps : savedSteps(conversation.data, line.task)} latestN={versions.at(-1)?.n ?? null} onFocus={onFocus}
           onRetry={line.current && line.task?.status === 'failed' && !off ? () => submit(null, line.task!.conversation!.input.message) : undefined}/>)}
       {ro && <Note kind="info" title="平台支持 · 只读">可以查看对话、设计过程与方案版本，不能发送消息、停止、采用或发布。</Note>}
@@ -223,7 +225,8 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
   </aside>;
 }
 
-export function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, latestN, onFocus, onRetry, archived, target }: { line: Line; model: string | null; version: SchemeVersionView | undefined;
+export function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, latestN, onFocus, onRetry, archived, target, floors }: { line: Line; model: string | null; version: SchemeVersionView | undefined;
+  /** The lead's storey names, for the 出图 step's thumbnails. */ floors: Map<string, string>;
   /** K06-6: a turn of an archived conversation — its version can be looked at, never adopted. */ archived?: boolean; target?: boolean;
   adopted: { n: number } | null; ro: boolean; onShow: (id: string) => void; onAdopt: (id: string) => void; steps: StepView[]; latestN: number | null;
   onFocus: (step: StepView, version: number | null) => void; onRetry?: () => void }) {
@@ -235,7 +238,8 @@ export function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, 
   return <div className={`msg msg--ai${steps.length || running ? ' msg--run' : ''}${target ? ' msg--target' : ''}`}>
     {model && <small className="msg__by">{model}</small>}
     <RunBlock steps={steps} running={running} phase={phase} stopped={stopped} version={version?.n ?? null}
-      elapsedMs={running ? null : Date.parse(task.updatedAt) - Date.parse(task.createdAt)} onFocus={step => onFocus(step, version?.n ?? null)}/>
+      elapsedMs={running ? null : Date.parse(task.updatedAt) - Date.parse(task.createdAt)}
+      stills={version?.floorRenders.length ? { floors: version.floorRenders, names: floors } : undefined} onFocus={step => onFocus(step, version?.n ?? null)}/>
     {line.text && <ReplyText className="msg__text" text={line.text}/>}
     {phase && !steps.length && !running && <ol className="steps"><li className="now">{phase}</li></ol>}
     {conflicts.length > 0 && <ul className="issues">{conflicts.slice(0, 5).map((issue, i) => <li key={i}>{issue.message}</li>)}</ul>}

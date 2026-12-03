@@ -601,6 +601,7 @@ button.trace__head:hover{background:var(--c-surface-2)}
 .trace__renders{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
 .trace__renders img,.trace__ph{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:var(--r-sm);background:var(--c-surface-2)}
 .trace__ph{background:linear-gradient(100deg,var(--c-surface-2) 30%,var(--c-surface-3) 50%,var(--c-surface-2) 70%);background-size:200% 100%;animation:sweep 1.4s linear infinite}
+.trace__ph--fail{animation:none;background:color-mix(in srgb,var(--c-danger) 12%,var(--c-surface-2))}
 .trace__tool{display:block;margin:-2px 0 2px;font:var(--t-small);color:var(--c-ink-2)}
 .trace__tool .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px}
 .trace__toggle{margin-top:2px;font:var(--t-small);color:var(--c-ink-2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--c-line-strong)}

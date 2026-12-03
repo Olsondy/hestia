@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { PgBoss } from 'pg-boss';
 import type { PoolClient } from 'pg';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import { createRenderSchema, type RenderView, type RenderSource } from '../../contracts/src/renders';
+import { createRenderSchema, type RenderOutput, type RenderView, type RenderSource } from '../../contracts/src/renders';
 import { DomainError, idSchema, spatialStateSchema, type SpatialState } from '../../contracts/src/project';
 import type { SceneSnapshot } from '../../contracts/src/scene';
 import { toScene, type Principal } from '../../projects/src/service';
@@ -13,9 +13,11 @@ import { privateStore, type PrivateFileStore } from '../../files/src/storage';
 import { enqueueRender } from './queue';
 import { hash, bytesHash, renderVersions } from './versions';
 import { artifactLabel } from './label';
+import { defaultShot, floorShots } from './shots';
+import { renderOutput } from './output';
 
 export type RenderRow = typeof projectRenders.$inferSelect & { source: RenderSource; snapshot: SceneSnapshot; scale: RenderView['scale'];
-  status: RenderView['status']; error: RenderView['error'] };
+  status: RenderView['status']; error: RenderView['error']; output: RenderOutput | null };
 type JoinedRender = { render: RenderRow; currentProjectRevision: number; currentCandidateRevision: number | null };
 const notFound = () => new DomainError('NOT_FOUND', '项目或静态成果不存在。', 404);
 function owner(principal: Principal) {
@@ -31,7 +33,8 @@ function view({ render: row, currentProjectRevision: revision, currentCandidateR
     synthetic: row.synthetic, scale: row.scale, concept: row.concept, label: row.label, stale,
     currentProjectRevision: revision, currentCandidateRevision,
     resourceId: completed ? row.resourceId : null, contentHref: completed ? href : null, downloadHref: completed ? `${href}?download=1` : null,
-    width: row.width, height: row.height, imageHash: row.imageHash, error: row.error,
+    width: row.width, height: row.height, imageHash: row.imageHash, error: row.error, output: row.output,
+    previewHref: completed && row.previewResourceId ? `${href}?size=preview` : null,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
 }
 /** Render with the current project and (for candidate sources) candidate revisions, for staleness. */
@@ -80,22 +83,37 @@ export async function createRender(principal: Principal, projectId: string, inpu
   });
   return getRender(principal, id, renderId);
 }
+/** K06-9: a scheme's per-storey stills, in storey order. */
+export type FloorRender = { levelId: string; renderId: string };
+type SchemeRenderInput = { projectId: string; actorId: string; projectRevision: number; state: SpatialState; scheme: { schemeId: string; revision: number };
+  label: string; kind?: 'scheme' | 'scheme-candidate' };
 /**
- * Internal: queue a render of a customer tiling scheme inside the caller's transaction. The caller has already
- * authorised the request; the frozen snapshot is the project state with the scheme's surface design.
+ * Internal: queue the stills of a customer tiling scheme inside the caller's transaction. The caller has already
+ * authorised the request; the frozen snapshot is the project state with the scheme's surface design. K06-9: one still per
+ * tiled storey (each its own job, retried and failed on its own); `renderId` is the default still (the storey with most
+ * tiled floors) that customers and share previews show. A scene without any interior shot gets one aerial still.
  */
-export async function enqueueSchemeRender(client: PoolClient, input: { projectId: string; actorId: string; projectRevision: number;
-  state: SpatialState; scheme: { schemeId: string; revision: number }; label: string; kind?: 'scheme' | 'scheme-candidate' }, queue?: PgBoss) {
-  const versions = await renderVersions(), state = input.state;
-  const source: RenderSource = { kind: input.kind ?? 'scheme', ...input.scheme, projectRevision: input.projectRevision, fixedFactsId: state.fixedFacts.id, fixedFactsRevision: state.fixedFacts.revision };
-  const label = `${input.label}　|　${artifactLabel(source, state.scale, state.synthetic).split('　|　')[1]}`, scene = toScene(state, label);
-  const snapshotHash = hash({ scene, source, scale: state.scale, synthetic: state.synthetic }), renderId = randomUUID(), requestId = randomUUID();
-  await orm(client).insert(projectRenders).values({ id: renderId, actorId: input.actorId, projectId: input.projectId, requestId,
-    requestHash: hash({ kind: 'scheme-render', ...input.scheme, snapshotHash }), source, snapshot: scene, snapshotHash,
-    assetVersion: versions.assetVersion, rendererVersion: versions.rendererVersion, scale: state.scale, synthetic: state.synthetic,
-    concept: !['calibrated', 'synthetic'].includes(state.scale), label, status: 'queued' });
-  await enqueueRender(client, renderId, queue);
-  return renderId;
+export async function enqueueSchemeRenders(client: PoolClient, input: SchemeRenderInput, queue?: PgBoss): Promise<{ renderId: string; floorRenders: FloorRender[] }> {
+  const versions = await renderVersions(), state = input.state, output = renderOutput();
+  const base = { kind: input.kind ?? 'scheme', ...input.scheme, projectRevision: input.projectRevision, fixedFactsId: state.fixedFacts.id, fixedFactsRevision: state.fixedFacts.revision } as const;
+  const disclaimer = artifactLabel(base, state.scale, state.synthetic).split('　|　')[1];
+  const probe = toScene(state, input.label), shots = floorShots(probe), names = new Map((probe.levels ?? []).map(level => [level.id, level.name]));
+  const queueOne = async (levelId?: string, behind = false) => {
+    const source: RenderSource = levelId === undefined ? base : { ...base, levelId };
+    const floor = levelId !== undefined && shots.length > 1 ? names.get(levelId) : undefined;
+    const label = `${input.label}${floor ? ` · ${floor}` : ''}　|　${disclaimer}`, scene = toScene(state, label);
+    const snapshotHash = hash({ scene, source, scale: state.scale, synthetic: state.synthetic }), renderId = randomUUID(), requestId = randomUUID();
+    await orm(client).insert(projectRenders).values({ id: renderId, actorId: input.actorId, projectId: input.projectId, requestId,
+      requestHash: hash({ kind: 'scheme-render', ...input.scheme, levelId, snapshotHash }), source, snapshot: scene, snapshotHash,
+      assetVersion: versions.assetVersion, rendererVersion: versions.rendererVersion, scale: state.scale, synthetic: state.synthetic,
+      concept: !['calibrated', 'synthetic'].includes(state.scale), label, status: 'queued', output });
+    await enqueueRender(client, renderId, queue, behind);
+    return renderId;
+  };
+  if (!shots.length) return { renderId: await queueOne(), floorRenders: [] };
+  const main = defaultShot(probe, shots)!, renderId = await queueOne(main.levelId), floorRenders: FloorRender[] = [];
+  for (const shot of shots) floorRenders.push({ levelId: shot.levelId, renderId: shot === main ? renderId : await queueOne(shot.levelId, true) });
+  return { renderId, floorRenders };
 }
 /** Internal status of renders the caller is already authorised to see (by project). */
 export async function renderStatuses(projectId: string, renderIds: string[], client: Pick<PoolClient, 'query'> = pool) {
@@ -103,19 +121,27 @@ export async function renderStatuses(projectId: string, renderIds: string[], cli
   const rows = await joined(orm(client as PoolClient)).where(and(eq(projectRenders.projectId, projectId), inArray(projectRenders.id, renderIds)));
   return new Map(views(rows).map(row => [row.id, row]));
 }
+/** `preview` is the 1280-wide copy of a wider still; older stills have none and give the still itself. */
+export type StillSize = 'full' | 'preview';
+async function stillBytes(projectId: string, result: RenderView, size: StillSize, store: PrivateFileStore, unavailable: string) {
+  const [row] = await db.select({ previewResourceId: projectRenders.previewResourceId }).from(projectRenders).where(eq(projectRenders.id, result.id));
+  const preview = size === 'preview' && row?.previewResourceId ? row.previewResourceId : null;
+  const [resource] = await db.select({ objectKey: resources.objectKey }).from(resources)
+    .where(and(eq(resources.id, preview ?? result.resourceId!), eq(resources.projectId, projectId), eq(resources.state, 'ready')));
+  if (!resource) throw new DomainError('OUTPUT_UNAVAILABLE', unavailable, 503);
+  try {
+    const bytes = await store.read(resource.objectKey);
+    // The preview is derived from the checked still in the same publish; the still itself is checked on every read.
+    if (!preview && bytesHash(bytes) !== result.imageHash) throw new Error('Image digest mismatch');
+    return bytes;
+  } catch { throw new DomainError('OUTPUT_UNAVAILABLE', `${unavailable.replace(/。$/, '')}，请稍后重试。`, 503); }
+}
 /** Internal image bytes for an authorised caller; digest checked as in readRender. */
-export async function readRenderImage(projectId: string, renderId: string, store: PrivateFileStore = privateStore()) {
+export async function readRenderImage(projectId: string, renderId: string, store: PrivateFileStore = privateStore(), size: StillSize = 'full') {
   const result = (await renderStatuses(projectId, [renderId])).get(renderId);
   if (!result) throw notFound();
   if (result.status !== 'completed') throw new DomainError('OUTPUT_NOT_READY', '效果图尚未完成。', 409);
-  const [resource] = await db.select({ objectKey: resources.objectKey }).from(resources)
-    .where(and(eq(resources.id, result.resourceId!), eq(resources.projectId, projectId), eq(resources.state, 'ready')));
-  if (!resource) throw new DomainError('OUTPUT_UNAVAILABLE', '效果图暂时不可用。', 503);
-  try {
-    const bytes = await store.read(resource.objectKey);
-    if (bytesHash(bytes) !== result.imageHash) throw new Error('Image digest mismatch');
-    return bytes;
-  } catch { throw new DomainError('OUTPUT_UNAVAILABLE', '效果图暂时不可用，请稍后重试。', 503); }
+  return stillBytes(projectId, result, size, store, '效果图暂时不可用。');
 }
 export async function getRender(principal: Principal, projectId: string, renderId: string) {
   const [row] = views(await joined(db).where(and(eq(projectRenders.id, idSchema.parse(renderId)), eq(projectRenders.projectId, idSchema.parse(projectId)),
@@ -127,15 +153,8 @@ export async function listRenders(principal: Principal, projectId: string) {
   if (!(await db.select({ one: sql`1` }).from(projects).where(and(eq(projects.id, id), canAccessProject(projects.id, userId)))).length) throw notFound();
   return views(await joined(db).where(eq(projectRenders.projectId, id)).orderBy(desc(projectRenders.createdAt)).limit(20));
 }
-export async function readRender(principal: Principal, projectId: string, renderId: string, store: PrivateFileStore = privateStore()) {
+export async function readRender(principal: Principal, projectId: string, renderId: string, store: PrivateFileStore = privateStore(), size: StillSize = 'full') {
   const result = await getRender(principal, projectId, renderId);
   if (result.status !== 'completed') throw new DomainError('OUTPUT_NOT_READY', '静态成果尚未完成。', 409);
-  const [resource] = await db.select({ objectKey: resources.objectKey }).from(resources)
-    .where(and(eq(resources.id, result.resourceId!), eq(resources.projectId, projectId), eq(resources.state, 'ready')));
-  if (!resource) throw new DomainError('OUTPUT_UNAVAILABLE', '成果文件暂时不可用。', 503);
-  try {
-    const bytes = await store.read(resource.objectKey);
-    if (bytesHash(bytes) !== result.imageHash) throw new Error('Image digest mismatch');
-    return bytes;
-  } catch { throw new DomainError('OUTPUT_UNAVAILABLE', '成果文件暂时不可用，请稍后重试。', 503); }
+  return stillBytes(projectId, result, size, store, '成果文件暂时不可用。');
 }

@@ -10,7 +10,7 @@ import { bindingApplications, bindingEvents, finishRequestOperations, finishRequ
   shareCodeFailures, workspaces } from '../../persistence/src/schema';
 import { actorOf, type Principal } from '../../workspaces/src/access';
 import { keyedHash, normalizePhone, requestSource } from '../../identity/src/phone';
-import { readRenderImage } from '../../renders/src/service';
+import { readRenderImage, type StillSize } from '../../renders/src/service';
 import { customer, customerVisible, listLeads, lockedRequest, memberOf, renderScene, view, type RequestRow } from './service';
 
 // D08 + ADR-0012: a share code grants preview only. Binding a request to its one primary customer needs a verified phone
@@ -192,7 +192,9 @@ export async function sharePreview(code: string, viewerId: string | null = null,
       .orderBy(desc(bindingApplications.createdAt)).limit(1))[0]?.status as 'pending' | 'rejected' | undefined) ?? null : null;
     const [workspace] = await tx.select({ slug: workspaces.slug, name: workspaces.name }).from(workspaces).where(eq(workspaces.id, row.workspace_id)) as { slug: string; name: string }[];
     const request = await view(client, row, 'customer', workspace.slug);
-    request.schemes = request.schemes.map(s => ({ ...s, render: s.render && { ...s.render, imageHref: s.render.status === 'completed' ? `/api/share/${canonical}/schemes/${s.id}/image` : null } }));
+    const href = (id: string) => `/api/share/${canonical}/schemes/${id}/image`;
+    request.schemes = request.schemes.map(s => ({ ...s, render: s.render && { ...s.render, imageHref: s.render.imageHref ? href(s.id) : null,
+      previewHref: s.render.previewHref ? `${href(s.id)}?size=preview` : null } }));
     return { workspace, request: { ...request, note: null, preferences: null, confirmation: null }, bound: !!row.customer_id, binding: share.targetPhone ? 'phone' : 'open',
       viewer: viewerId ? { boundToMe: row.customer_id === viewerId, application } : null };
   });
@@ -205,7 +207,7 @@ export async function shareScene(code: string, schemeId: string, source = shareS
     return renderScene(client, row, schemeId);
   });
 }
-export async function shareImage(code: string, schemeId: string, source = shareSource(null), viewerId: string | null = null, scope: string | null = null) {
+export async function shareImage(code: string, schemeId: string, source = shareSource(null), viewerId: string | null = null, scope: string | null = null, size: StillSize = 'full') {
   const shareId = await shareIdOf(code, source);
   const { row, renderId } = await transaction(async (client, tx) => {
     const { row } = await liveShare(client, tx, shareId, { viewerId });
@@ -215,7 +217,7 @@ export async function shareImage(code: string, schemeId: string, source = shareS
     if (!scheme?.renderId) throw new DomainError('NOT_FOUND', '方案不存在。', 404);
     return { row, renderId: scheme.renderId };
   });
-  return readRenderImage(row.project_id, renderId);
+  return readRenderImage(row.project_id, renderId, undefined, size);
 }
 
 /**

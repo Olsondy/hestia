@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { idSchema } from './project';
 import { tilePatternSchema, type SurfaceDesign } from './finishes';
-import type { FinishSchemeView, SoftStyleSummary } from './finish-requests';
+import type { FinishSchemeView, FloorStillView, SoftStyleSummary } from './finish-requests';
 
 // K03 (ADR-0019): the enterprise Agent proposes a whole scheme (tiling + soft style) for a lead's space. The model names
 // catalog entries only by id; the application resolves active versions, embeds them, checks and stores a candidate.
@@ -43,7 +43,7 @@ export type SchemeVersionView = {
   id: string; conversationId: string; taskId: string; n: number; base: VersionBase | null; baseRevision: number; stale: boolean;
   name: string; summary: string; surfaceDesign: SurfaceDesign; issues: SchemeCandidateIssue[];
   softStyle: SoftStyleSummary | null; softChoices: SoftStyleSummary[]; diff: SchemeDiff;
-  render: FinishSchemeView['render']; adoptedSchemeId: string | null; createdAt: string;
+  render: FinishSchemeView['render']; floorRenders: FloorStillView[]; adoptedSchemeId: string | null; createdAt: string;
 };
 export const adoptSchemeVersionSchema = z.object({ operationId: idSchema }).strict();
 export const publishSchemeSchema = z.object({ operationId: idSchema }).strict();

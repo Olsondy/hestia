@@ -22,7 +22,8 @@ import { styledState } from '../../soft-styles/src/state';
 import type { SoftStyleReference } from '../../contracts/src/soft-styles';
 import { createFloorplanImport, getFloorplanCandidate, importCandidate } from '../../drawing-imports/src/service';
 import type { PrivateFileStore } from '../../files/src/storage';
-import { enqueueSchemeRender, readRenderImage, renderStatuses } from '../../renders/src/service';
+import { enqueueSchemeRenders, readRenderImage, renderStatuses, type FloorRender, type StillSize } from '../../renders/src/service';
+import { floorStills, stillView } from './stills';
 import { generateSchemes } from './generate';
 import { sharingOf } from './sharing-view';
 import { followOf, lastCustomerAction } from './follow-view';
@@ -35,7 +36,7 @@ export type RequestRow = {
   published_at: Date | null; published_by: string | null; created_at: Date; updated_at: Date;
 };
 export type SchemeRow = { id: string; request_id: string; ordinal: number; name: string; summary: string; revision: number;
-  surface_design: FinishSchemeView['surfaceDesign']; report: { adoptable: boolean; issues: FinishSchemeView['issues'] }; render_id: string | null;
+  surface_design: FinishSchemeView['surfaceDesign']; report: { adoptable: boolean; issues: FinishSchemeView['issues'] }; render_id: string | null; floor_renders: FloorRender[];
   soft_style: SoftStyleReference | null; soft_choices: SoftStyleReference[]; pending_review: boolean };
 export type RequestDeps = { renderQueue?: PgBoss; importQueue?: PgBoss; store?: PrivateFileStore };
 /** Drizzle selections in the `RequestRow` / `SchemeRow` (column-named) shape. */
@@ -45,7 +46,7 @@ export const requestColumns = { id: finishRequests.id, workspace_id: finishReque
   preferences: finishRequests.preferences, status: finishRequests.status, review_reason: finishRequests.reviewReason, published_at: finishRequests.publishedAt,
   published_by: finishRequests.publishedBy, created_at: finishRequests.createdAt, updated_at: finishRequests.updatedAt };
 export const schemeColumns = { id: finishSchemes.id, request_id: finishSchemes.requestId, ordinal: finishSchemes.ordinal, name: finishSchemes.name, summary: finishSchemes.summary,
-  revision: finishSchemes.revision, surface_design: finishSchemes.surfaceDesign, report: finishSchemes.report, render_id: finishSchemes.renderId,
+  revision: finishSchemes.revision, surface_design: finishSchemes.surfaceDesign, report: finishSchemes.report, render_id: finishSchemes.renderId, floor_renders: finishSchemes.floorRenders,
   soft_style: finishSchemes.softStyle, soft_choices: finishSchemes.softChoices, pending_review: finishSchemes.pendingReview };
 /** Schemes a customer (or a share code viewer) may see: not pending member review. */
 export const customerVisible = eq(finishSchemes.pendingReview, false);
@@ -119,7 +120,7 @@ export async function view(client: Pick<PoolClient, 'query'>, row: RequestRow, a
   const schemes = audience === 'customer' && row.status !== 'published' ? []
     : await tx.select(schemeColumns).from(finishSchemes).where(and(eq(finishSchemes.requestId, row.id), audience === 'customer' ? eq(finishSchemes.pendingReview, false) : undefined))
       .orderBy(asc(finishSchemes.ordinal)) as SchemeRow[];
-  const renders = await renderStatuses(row.project_id, schemes.flatMap(s => s.render_id ? [s.render_id] : []), client);
+  const renders = await renderStatuses(row.project_id, schemes.flatMap(s => [...s.render_id ? [s.render_id] : [], ...audience === 'member' ? s.floor_renders.map(f => f.renderId) : []]), client);
   const origins = audience === 'member' ? await agentOrigins(client, schemes.map(s => s.id)) : new Map();
   // Soft style names for display; retired versions still resolve so existing schemes keep their labels.
   const softCatalog = schemes.some(s => s.soft_style || s.soft_choices?.length) ? await softStyleCatalog(client as PoolClient, row.workspace_id) : [];
@@ -131,12 +132,10 @@ export async function view(client: Pick<PoolClient, 'query'>, row: RequestRow, a
     title: project.name, origin: row.origin, drawingName, finishes: requestFinishes(facts, row.finish_ids), preferences: row.preferences ?? null,
     finishIds: row.finish_ids, stones: row.stones, note: row.note, floorplanImportId: row.floorplan_import_id,
     schemes: schemes.map(s => {
-      const render = s.render_id ? renders.get(s.render_id) : undefined;
-      const imageHref = render?.status === 'completed' ? (audience === 'customer' ? `/api/client/${slug}/requests/${row.id}/schemes/${s.id}/image` : render.contentHref) : null;
+      const render = s.render_id ? renders.get(s.render_id) : undefined, customerHref = `/api/client/${slug}/requests/${row.id}/schemes/${s.id}/image`;
       return { id: s.id, ordinal: s.ordinal, name: s.name, summary: s.summary, revision: s.revision, adoptable: s.report.adoptable, issues: s.report.issues,
-        surfaceDesign: s.surface_design, render: render ? { id: render.id, status: render.status, width: render.width, height: render.height, error: render.error, imageHref,
-          label: render.label, updatedAt: render.updatedAt,
-          trace: audience === 'member' ? { snapshotHash: render.snapshotHash, assetVersion: render.assetVersion, rendererVersion: render.rendererVersion } : null } : null,
+        surfaceDesign: s.surface_design, render: render ? audience === 'customer' ? stillView(render, customerHref) : stillView(render) : null,
+        ...audience === 'member' ? { floorRenders: floorStills(s.floor_renders, renders) } : {},
         softStyle: summary(s.soft_style), softChoices: (s.soft_choices ?? []).map(summary).filter((x): x is NonNullable<typeof x> => !!x), pendingReview: s.pending_review,
         ...(origins.has(s.id) ? { agentOrigin: origins.get(s.id) } : {}) };
     }),
@@ -181,11 +180,11 @@ async function generate(client: PoolClient, row: RequestRow, state: SpatialState
     const style = styles.length ? styles[index % styles.length] : null, softStyle = style ? { styleId: style.id, styleVersion: style.version } : null;
     await tx.insert(finishSchemes).values({ id, requestId: row.id, ordinal: index + 1, name: scheme.name, summary: scheme.summary, surfaceDesign: scheme.design, report,
       softStyle, softChoices: choices });
-    const renderId = await enqueueSchemeRender(client, { projectId: row.project_id, actorId: row.customer_id ?? row.created_by, projectRevision,
+    const { renderId, floorRenders } = await enqueueSchemeRenders(client, { projectId: row.project_id, actorId: row.customer_id ?? row.created_by, projectRevision,
       state: spatialStateSchema.parse(styledState({ ...state, surfaceDesign: scheme.design }, style)), scheme: { schemeId: id, revision: 1 },
       label: `方案 ${scheme.name}${style ? ` · ${style.name}` : ''}` }, deps.renderQueue);
-    await tx.update(finishSchemes).set({ renderId }).where(eq(finishSchemes.id, id));
-    await tx.insert(finishSchemeRevisions).values({ schemeId: id, revision: 1, surfaceDesign: scheme.design, report, renderId, softStyle });
+    await tx.update(finishSchemes).set({ renderId, floorRenders }).where(eq(finishSchemes.id, id));
+    await tx.insert(finishSchemeRevisions).values({ schemeId: id, revision: 1, surfaceDesign: scheme.design, report, renderId, floorRenders, softStyle });
   }
   return { count: schemes.length, adoptable: schemes.length >= 2 && schemes.every(s => s.adoptable) };
 }
@@ -330,7 +329,7 @@ export async function listMyFinishRequests(principal: Principal, slug: string) {
   });
 }
 /** Published scheme image for the request's customer. */
-export async function readSchemeImage(principal: Principal, slug: string, requestId: string, schemeId: string, store?: PrivateFileStore) {
+export async function readSchemeImage(principal: Principal, slug: string, requestId: string, schemeId: string, store?: PrivateFileStore, size: StillSize = 'full') {
   const { row, renderId } = await transaction(async (client, tx) => {
     const { userId, entry } = await customer(client, principal, slug), row = await lockedRequest(client, requestId);
     if (row.customer_id !== userId || row.workspace_id !== entry.id || row.status !== 'published') throw notFound();
@@ -338,7 +337,7 @@ export async function readSchemeImage(principal: Principal, slug: string, reques
     if (!scheme?.render_id) throw notFound();
     return { row, renderId: scheme.render_id };
   });
-  return readRenderImage(row.project_id, renderId, store);
+  return readRenderImage(row.project_id, renderId, store, size);
 }
 
 /** Frozen scene of a scheme's current render: the same snapshot the still was rendered from, for the 3D viewer. */

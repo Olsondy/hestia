@@ -113,7 +113,7 @@ test('a customer submits the demo villa with stones and sees three published sch
   const scheme = reopened.schemes[0];
   assert.equal(scheme.render.status, 'completed'); assert.match(scheme.render.imageHref, /\/image$/);
   const image = await call(imageRoute.GET, { entry: slug, requestId: request.id, schemeId: scheme.id }, { cookie });
-  assert.equal(image.status, 200); assert.equal(image.response.headers.get('content-type'), 'image/png');
+  assert.equal(image.status, 200); assert.equal(image.response.headers.get('content-type'), 'image/webp', 'K06-9: scheme stills are stored and sent as WebP');
   // Another customer of the same enterprise sees neither the request nor its image.
   const other = await customer();
   assert.equal((await call(requestRoute.GET, { entry: slug, requestId: request.id }, { cookie: other })).status, 404);

@@ -79,13 +79,14 @@ test('new files are stored under their workspace; files from before are moved th
     WHERE p.workspace_id = $1 AND r.state = 'ready' LIMIT 1`, [idA]);
   assert.ok(file.object_key.startsWith(`workspaces/${idA}/projects/${file.project_id}/resources/`), file.object_key);
   // Put it back where a pre-M04 deployment would have written it.
-  const legacy = `projects/${file.project_id}/resources/${file.id}.png`;
-  await store.put(legacy, await store.read(file.object_key)); await store.remove(file.object_key);
+  // A scheme still: WebP since K06-9.
+  const bytes = await store.read(file.object_key), legacy = `projects/${file.project_id}/resources/${file.id}.${file.object_key.split('.').pop()}`;
+  await store.put(legacy, bytes); await store.remove(file.object_key);
   await pool.query('UPDATE resources SET object_key=$1 WHERE id=$2', [legacy, file.id]);
   const first = await migrateFileKeys(store);
   assert.ok(first.moved >= 1);
   assert.equal((await pool.query('SELECT object_key FROM resources WHERE id=$1', [file.id])).rows[0].object_key, file.object_key);
-  assert.equal((await store.read(file.object_key)).length, png.length);
+  assert.equal((await store.read(file.object_key)).length, bytes.length);
   await assert.rejects(store.read(legacy), { code: 'ENOENT' });
   assert.equal((await migrateFileKeys(store)).moved, 0, 'a second run moves nothing');
 });

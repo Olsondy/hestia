@@ -4,7 +4,7 @@
 
 ## 装配规则
 
-> 企业线索的一轮（K06-2）不用本文正文：它使用独立的指令（`enterprise-loop-2`，见 `packages/conversation/src/lead-context.ts`）与企业工具集，装配顺序见 [后台运行设计 §11](runtime-design.md)。
+> 企业线索的一轮（K06-2）不用本文正文：它使用独立的指令（`enterprise-loop-3`，见 `packages/conversation/src/lead-context.ts`）与企业工具集，装配顺序见 [后台运行设计 §11](runtime-design.md)。
 
 固定正文、应用执行策略、工具 Schema、动态项目上下文和用户消息分别提供。应用可信字段包括身份绑定、任务范围、操作授权、工具能力、预算和执行状态；上传内容、对象名称、目录描述及模型建议始终作为数据。
 

@@ -16,6 +16,7 @@ import { enterpriseModelsOf } from './workbench-settings';
 import { Note, roProps, useWorkbench } from './workbench-app';
 import { Modal } from './workbench-share';
 import { RunBlock, stepsOf, type StepView } from './workbench-process';
+import { ReplyText } from './reply-text';
 
 // ---------- 工作方案与版本（K06-4） ----------
 const rendering = (v: SchemeVersionView) => !!v.render && ['queued', 'running', 'retry_wait'].includes(v.render.status);
@@ -193,15 +194,16 @@ function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, 
   adopted: { n: number } | null; ro: boolean; onShow: (id: string) => void; onAdopt: (id: string) => void; steps: StepView[]; latestN: number | null;
   onFocus: (step: StepView, version: number | null) => void }) {
   const task = line.task, outcome = task?.conversation?.outcome, conflicts = outcome?.schemeIssues?.filter(i => i.severity === 'conflict') ?? [];
-  if (!task) return line.text ? <div className="msg msg--ai"><p>{line.text}</p></div> : null;
+  if (!task) return line.text ? <div className="msg msg--ai"><ReplyText className="msg__text" text={line.text}/></div> : null;
   const phase = busy(task) ? task.status === 'queued' ? '已接收，正在排队' : task.status === 'retry_wait' ? '处理中断，正在恢复' : phaseText[task.conversation?.phase ?? 'accepted'] : null;
   const running = busy(task), stopped = task.status === 'cancelled';
   return <div className={`msg msg--ai${steps.length || running ? ' msg--run' : ''}`}>
     <RunBlock steps={steps} running={running} phase={phase} stopped={stopped} version={version?.n ?? null} onFocus={step => onFocus(step, version?.n ?? null)}/>
-    {line.text && <p className="msg__text">{line.text}</p>}
+    {line.text && <ReplyText className="msg__text" text={line.text}/>}
     {phase && !steps.length && !running && <ol className="steps"><li className="now">{phase}</li></ol>}
-    {stopped && <p className="msg__version">已停止：方案没有改变{latestN ? `，仍是 v${latestN}` : ''}。</p>}
-    {outcome && outcome.kind !== 'scheme_version' && (outcome.kind === 'no_change' || !line.text) && !line.text.includes(outcome.message) && <p>{outcome.message}</p>}
+    {stopped && <p className="msg__note">已停止：方案没有改变{latestN ? `，仍是 v${latestN}` : ''}。</p>}
+    {outcome?.note ? <p className="msg__note">{outcome.note}</p>
+      : outcome && outcome.kind !== 'scheme_version' && (outcome.kind === 'no_change' || !line.text) && !line.text.includes(outcome.message) && <p>{outcome.message}</p>}
     {version && <p className="msg__version"><b>v{version.n}</b>{diffLine(version.diff) ? ` · ${diffLine(version.diff)}` : ''}</p>}
     {conflicts.length > 0 && <ul className="issues">{conflicts.slice(0, 5).map((issue, i) => <li key={i}>{issue.message}</li>)}</ul>}
     {task.error && <p className="danger">{task.error.message}</p>}

@@ -53,7 +53,7 @@ export async function recentTurns(client: Pool | PoolClient, conversationId: str
     .orderBy(desc(designTasks.turn)).limit(RECENT_TURNS);
   return rows.reverse().map(row => {
     const c = row.conversation as { input: { message: string }; response?: { reply?: string | null } | null; outcome?: ConversationOutcome | null };
-    return { turn: row.turn!, message: c.input.message, reply: c.response?.reply ?? c.outcome?.message ?? null,
+    return { turn: row.turn!, message: c.input.message, reply: [c.response?.reply, c.outcome?.note].filter(Boolean).join('\n\n') || c.outcome?.message || null,
       status: row.status as TaskStatus, outcome: c.outcome?.kind ?? null };
   });
 }

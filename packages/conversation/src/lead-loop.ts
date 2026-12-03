@@ -233,7 +233,7 @@ type TurnWorld = LeadWorld & { baseDesign: BaseDesign | null };
 /**
  * End the turn with what is saved (K06-4, ADR-0021). The application decides whether the turn makes a version: the
  * scheme was changed, the whole check passes (checked again here) and the result differs from the latest version.
- * Otherwise the reply gets the application's conclusion — no change, still vN, or the same as vN.
+ * Otherwise the outcome carries the application's conclusion (note) — no change, still vN, or the same as vN.
  */
 async function finishLeadTurn(claim: TaskClaim, world: TurnWorld, steps: Step[], end: { reply?: string; stop?: Stop; failed?: boolean }) {
   await transaction(async (client, tx) => {
@@ -255,19 +255,18 @@ async function finishLeadTurn(claim: TaskClaim, world: TurnWorld, steps: Step[],
         finishIds: [], points: [], version: result.n, seq: steps.length + 1, elapsedMs: 0, generation: claim.generation, intentVersion: intentOf(row) });
       if (result.status === 'version') outcome = { kind: 'scheme_version', message: `已生成 v${result.n}，正在出图；客户看不到，采用后才会成为待审方案。`,
         version: { id: result.id, n: result.n }, schemeIssues: result.issues };
-      else if (result.status === 'same') outcome = { kind: 'no_change', message: conclusion = `结果和 ${result.label} 相同，没有生成新版本。` };
-      else outcome = { kind: 'no_change', message: conclusion = `${result.message}${unchanged()}`, schemeIssues: result.issues };
+      else if (result.status === 'same') outcome = { kind: 'no_change', message: `结果和 ${result.label} 相同，没有生成新版本。` };
+      else outcome = { kind: 'no_change', message: `${result.message}${unchanged()}`, schemeIssues: result.issues };
     } else if (changedScheme(tools)) {
       const issue: SchemeCandidateIssue = draft.tilings.size ? { code: 'SOFT_STYLE_MISSING', severity: 'conflict', message: '草稿没有软装风格' }
         : { code: 'DRAFT_EMPTY', severity: 'conflict', message: '草稿没有铺贴' };
-      outcome = { kind: 'no_change', message: conclusion = unchanged(`草稿不完整（${issue.message}），`), schemeIssues: [issue] };
-    } else {
-      outcome = { kind: 'answer', message: '本轮已回复，空间未修改。' };
-      if (still) conclusion = unchanged();
-    }
+      outcome = { kind: 'no_change', message: unchanged(`草稿不完整（${issue.message}），`), schemeIssues: [issue] };
+    } else outcome = { kind: 'answer', message: '本轮已回复，空间未修改。', ...(still ? { note: unchanged() } : {}) };
+    if (outcome.kind === 'no_change') outcome = { ...outcome, note: outcome.message };
     const saved = outcome.kind === 'scheme_version', failed = !!end.failed && !saved;
     const said = end.reply || (end.stop ? `${end.stop.message}${saved ? `已完成的改动已保存为 v${outcome.version!.n}。` : ''}` : '');
-    const reply = [said, conclusion].filter(Boolean).join('\n\n') || null;
+    // The conclusion stays out of the reply: the panel shows it as a quiet line under it (outcome.note).
+    const reply = said || null;
     const known = (key: 'inputTokens' | 'outputTokens') => models.every(step => step[key] !== null) ? models.reduce((sum, step) => sum + (step[key] ?? 0), 0) : null;
     const usage = { inputTokens: known('inputTokens'), outputTokens: known('outputTokens') };
     const lastOutput = models.at(-1)?.output as ModelOutput | undefined;

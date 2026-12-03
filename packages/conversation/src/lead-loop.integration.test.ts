@@ -164,7 +164,7 @@ test('when the quota runs out the loop stops and answers', async () => {
 test('a failed model call ends the turn as failed with nothing saved', async () => {
   const task = await turn('出方案', [{ status: 500 }]);
   assert.equal(task.status, 'failed');
-  assert.match(task.error!.message, /空间未修改/);
+  assert.equal(task.error!.message, '这一轮没有得到有效结果。');
   assert.deepEqual((await stepsOf(task.id)).map(s => `${s.kind}:${s.status}`), ['model:failed']);
 });
 

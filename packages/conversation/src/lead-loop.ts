@@ -128,7 +128,7 @@ export async function runLeadTurn(claim: TaskClaim, abort: AbortSignal, options:
     }
     if (last?.status === 'failed' || last?.status === 'unknown') {
       const failure = (last.output as ModelOutput | null)?.failure ?? 'MODEL_STREAM_ERROR';
-      return finishLeadTurn(claim, world, steps, { stop: { code: failure, message: '模型没有返回完整、有效的本轮结果。' }, failed: true });
+      return finishLeadTurn(claim, world, steps, { stop: { code: failure, message: '这一轮没有得到有效结果。' }, failed: true });
     }
     if (last?.status === 'ok') {
       const output = last.output as ModelOutput;
@@ -245,6 +245,7 @@ async function finishLeadTurn(claim: TaskClaim, world: TurnWorld, steps: Step[],
     const [latest] = await tx.select({ n: schemeVersions.n }).from(schemeVersions).where(eq(schemeVersions.conversationId, row.conversation_id!)).orderBy(desc(schemeVersions.n)).limit(1);
     const still = latest ? `仍是 v${latest.n}` : world.baseDesign ? `仍是${world.baseDesign.label}` : '';
     const unchanged = (why = '') => `${why}方案没有改变${still ? `，${still}` : ''}。`;
+    // outcome.message is the full sentence (the model reads it in later turns); note is the short form on the reply's meta line.
     const decision = draftDecision(draft, { name: world.baseDesign?.name ?? `第 ${row.turn ?? 1} 轮方案`, summary: world.baseDesign?.summary ?? 'Agent 按本轮要求出的整体方案' });
     let outcome: ConversationOutcome, conclusion: string | null = null;
     if (changedScheme(tools) && decision) {
@@ -255,14 +256,13 @@ async function finishLeadTurn(claim: TaskClaim, world: TurnWorld, steps: Step[],
         finishIds: [], points: [], version: result.n, seq: steps.length + 1, elapsedMs: 0, generation: claim.generation, intentVersion: intentOf(row) });
       if (result.status === 'version') outcome = { kind: 'scheme_version', message: `已生成 v${result.n}，正在出图；客户看不到，采用后才会成为待审方案。`,
         version: { id: result.id, n: result.n }, schemeIssues: result.issues };
-      else if (result.status === 'same') outcome = { kind: 'no_change', message: `结果和 ${result.label} 相同，没有生成新版本。` };
-      else outcome = { kind: 'no_change', message: `${result.message}${unchanged()}`, schemeIssues: result.issues };
+      else if (result.status === 'same') outcome = { kind: 'no_change', message: `结果和 ${result.label} 相同，没有生成新版本。`, note: `结果和 ${result.label} 相同` };
+      else outcome = { kind: 'no_change', message: `${result.message}${unchanged()}`, schemeIssues: result.issues, note: still ? `没通过校验，${still}` : '没通过校验' };
     } else if (changedScheme(tools)) {
       const issue: SchemeCandidateIssue = draft.tilings.size ? { code: 'SOFT_STYLE_MISSING', severity: 'conflict', message: '草稿没有软装风格' }
         : { code: 'DRAFT_EMPTY', severity: 'conflict', message: '草稿没有铺贴' };
-      outcome = { kind: 'no_change', message: unchanged(`草稿不完整（${issue.message}），`), schemeIssues: [issue] };
-    } else outcome = { kind: 'answer', message: '本轮已回复，空间未修改。', ...(still ? { note: unchanged() } : {}) };
-    if (outcome.kind === 'no_change') outcome = { ...outcome, note: outcome.message };
+      outcome = { kind: 'no_change', message: unchanged(`草稿不完整（${issue.message}），`), schemeIssues: [issue], note: still ? `草稿不完整，${still}` : '草稿不完整' };
+    } else outcome = { kind: 'answer', message: '本轮已回复，空间未修改。' };
     const saved = outcome.kind === 'scheme_version', failed = !!end.failed && !saved;
     const said = end.reply || (end.stop ? `${end.stop.message}${saved ? `已完成的改动已保存为 v${outcome.version!.n}。` : ''}` : '');
     // The conclusion stays out of the reply: the panel shows it as a quiet line under it (outcome.note).
@@ -277,7 +277,7 @@ async function finishLeadTurn(claim: TaskClaim, world: TurnWorld, steps: Step[],
       decision: null, text: '', streamedReply: '', firstReplyMs: null };
     conversation.phase = 'finished';
     if (!failed) conversation.outcome = outcome;
-    const status = failed ? 'failed' : 'completed', error = failed ? { code: end.stop!.code, message: `${end.stop!.message}${end.stop!.message.endsWith('。') ? '' : '。'}空间未修改。` } : null;
+    const status = failed ? 'failed' : 'completed', error = failed ? { code: end.stop!.code, message: end.stop!.message } : null;
     await tx.update(designTasks).set({ conversation, status, nextStep: 1, leaseUntil: null, usageReserved: 0, error }).where(eq(designTasks.id, row.id));
     if (!failed && reply) await appendEvent(client, row.id, 'text', { text: reply, source: 'model', provisional: true, completeReply: true, generation: claim.generation, intentVersion: intentOf(row) });
     await appendEvent(client, row.id, 'status', { status, phase: 'finished', ...(failed ? { message: error!.message } : { outcome }), intentVersion: intentOf(row) });

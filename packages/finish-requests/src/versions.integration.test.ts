@@ -109,14 +109,14 @@ test('a turn that changes the scheme makes v1 with a queued render; the space an
 test('no version for a question, the same result, a refused change or a stopped turn; the outcome says why', async () => {
   const asked = await turn([{ text: '客厅地面现在是白色大理石。' }], undefined, '客厅现在用的什么石材？');
   assert.equal(asked.conversation!.outcome!.kind, 'answer');
-  assert.equal(asked.conversation!.outcome!.note, '方案没有改变，仍是 v1。');
+  assert.equal(asked.conversation!.outcome!.note, undefined, 'a question carries no conclusion');
   assert.equal(await replyOf(asked.id), '客厅地面现在是白色大理石。', 'the conclusion stays out of the model reply');
   const same = await turn(change([white]));
   assert.equal(same.conversation!.outcome!.kind, 'no_change');
-  assert.equal(same.conversation!.outcome!.note, '结果和 v1 相同，没有生成新版本。');
+  assert.equal(same.conversation!.outcome!.note, '结果和 v1 相同');
   const refused = await turn([{ tools: [call('set_tiling', { ...white, stoneId: 'another-enterprise-stone' })] }, { text: '这块石材不在目录里。' }]);
   assert.equal(refused.conversation!.outcome!.kind, 'answer', 'a refused call changes nothing');
-  assert.equal(refused.conversation!.outcome!.note, '方案没有改变，仍是 v1。');
+  assert.equal(refused.conversation!.outcome!.note, undefined);
   fake.script.splice(0, fake.script.length, ...change([beige]));
   const stopped = await createTask(member, lead.projectId, { protocol: 'conversation-v1', operationId: randomUUID(), expectedRevision: await revision(), message: '换米黄', referenceFrame: 'plan' }, producer);
   await cancelTask(member, lead.projectId, stopped.id); await runTask(stopped.id);
@@ -167,5 +167,5 @@ test('adoption is refused after the space changed, for an archived conversation,
   await assert.rejects(adopt(v1.id), { code: 'VERSION_ARCHIVED' });
   const fresh = await turn(change([white], null), undefined, '只铺客厅地面');
   assert.equal(fresh.conversation!.outcome!.kind, 'no_change', 'a blank start without a soft style is incomplete');
-  assert.equal(fresh.conversation!.outcome!.note, '草稿不完整（草稿没有软装风格），方案没有改变。');
+  assert.equal(fresh.conversation!.outcome!.note, '草稿不完整');
 });

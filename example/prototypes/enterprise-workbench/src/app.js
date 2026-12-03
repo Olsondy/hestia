@@ -330,7 +330,7 @@ function demoConv(l, texts, startMinutesAgo = 50) {
     messages.push({role: 'user', text: t});
     if (scheme) {
       const r = recordVersion(work, scheme, base, messages.length, at);
-      if (r.same) Object.assign(msg, {same: r.same, text: `结果和 v${r.same} 相同，没有生成新版本。`});
+      if (r.same) msg.same = r.same;
       else { Object.assign(msg, {result: {n: r.n}, diff: diffLine(base, scheme)}); base = {...work.versions[r.n - 1], id: 'W', work: true}; }
     }
     messages.push(msg);
@@ -368,12 +368,17 @@ function traceHTML(l, m, ref, mi) {
 const dots = kind => `<span class="dots dots--${kind}" aria-hidden="true">${'<i></i>'.repeat(9)}</span>`;
 const adoptedText = (work, n) => n && work?.adopted && work.adopted.n === n ? ` · 已采用为方案 ${work.adopted.scheme}` : '';
 // ctx：ref 对话标识、mi 消息序号、live 当前对话、target 从方案追溯到的那一轮
+// 模型失败：红色小字 + 文字链接「重新发送」，不再另起按钮
+const errHTML = `<p class="msg__err">${ic('alert', 14)}<span>这一轮没有得到有效结果</span><span class="msg__sep" aria-hidden="true">·</span><button type="button" class="msg__retry" data-act="toast" data-v="演示：按原话重新发送这一轮">重新发送</button></p>`;
+// 答复下方唯一的一行小字：谁答的；改了但没出新版本时写明原因；停止时写明仍是哪一版
+const metaText = (m, n, work) => m.stopped != null ? `已停止${m.stopped ? ` · 仍是 v${m.stopped}` : ''}`
+  : `${n ? `v${n} · ` : ''}由「${esc(m.model)}」生成${m.same ? ` · 结果和 v${m.same} 相同` : m.note ? ` · ${esc(m.note)}` : ''}${adoptedText(work, n)}`;
 function msgHTML(l, m, ctx) {
   if (m.role === 'user') return `<div class="msg msg--me${ctx.target ? ' msg--target' : ''}">${esc(m.text)}</div>`;
   if (m.role === 'sys') return `<p class="msg msg--sys">${esc(m.text)}</p>`;
   const work = convById(l.agent, ctx.ref)?.work, n = m.result?.n, v = n && work?.versions[n - 1], busy = l.agent.status === 'running';
   const acts = ctx.live && v && !busy ? `<div class="msg__acts">${Btn(`查看 v${n}`, {kind: 'secondary', sm: true, act: 'ver', v: n})}${v.base ? Btn(`和${v.baseLabel}对比`, {kind: 'secondary', sm: true, act: 'cmp-from', v: n}) : ''}${work.adopted?.n === n ? '' : Btn(`采用 v${n}`, {kind: 'secondary', sm: true, act: 'confirm', k: 'adopt', v: `${l.id}:${n}`})}</div>` : '';
-  return `<div class="msg msg--ai${m.trace ? ' msg--run' : ''}${ctx.target ? ' msg--target' : ''}">${m.trace ? traceHTML(l, m, ctx.ref, ctx.mi) : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.diff ? `<p class="msg__diff">${esc(m.diff)}</p>` : ''}${m.model ? `<small class="msg__meta">${n ? `v${n} · ` : ''}由「${esc(m.model)}」生成${adoptedText(work, n)}</small>` : ''}${acts}${ctx.live && m.fallback ? Btn('打开预先出好的演示方案', {kind: 'secondary', sm: true, act: 'agent-fallback', v: l.id}) : ''}</div>`;
+  return `<div class="msg msg--ai${m.trace ? ' msg--run' : ''}${ctx.target ? ' msg--target' : ''}">${m.trace ? traceHTML(l, m, ctx.ref, ctx.mi) : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.diff ? `<p class="msg__diff">${esc(m.diff)}</p>` : ''}${m.issues ? `<ul class="msg__issues">${m.issues.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}${m.failed ? errHTML : m.model ? `<small class="msg__meta">${metaText(m, n, work)}</small>` : ''}${acts}${ctx.live && m.fallback ? Btn('打开预先出好的演示方案', {kind: 'secondary', sm: true, act: 'agent-fallback', v: l.id}) : ''}</div>`;
 }
 // 用户消息与其后的回复是同一轮：追溯定位时两条一起高亮
 const turnOf = (msgs, mi) => { let u = mi; while (u > 0 && msgs[u].role !== 'user') u--; return u; };
@@ -459,13 +464,13 @@ function agentRun(l, text) {
   const follow = st => { A.focus = {floor: st.floor, facets: st.facets, marker: st.marker, title: st.title, sum: st.sum};
     if (ui.follow !== false) Object.assign(ui, {floor: st.floor, view: 'image', ...(A.draft ? {scheme: 'W'} : {})}); };
   const halt = () => { m.trace = m.trace.map((st, k) => k === i ? stepFor(st, 'stopped') : st);
-    A.messages.push({role: 'sys', text: `已停止：方案没有改变${A.work ? `，仍是 v${A.work.versions.length}` : ''}`}); Object.assign(A, {status: 'idle', focus: null, stop: false, draft: null});
+    m.stopped = A.work?.versions.length || 0; Object.assign(A, {status: 'idle', focus: null, stop: false, draft: null});
     if (ui.scheme === 'W' && !A.work) ui.scheme = base?.id && !base.work ? base.id : l.schemes?.[0]?.id || 'A'; save(); render(); };
   const finish = () => {
     Object.assign(m, {text: plan.reply});
     if (plan.title) {
       const work = A.work ||= {title: plan.title, versions: [], adopted: null}, r = recordVersion(work, draft, base, A.messages.indexOf(m));
-      if (r.same) Object.assign(m, {same: r.same, text: `结果和 v${r.same} 相同，没有生成新版本。`});
+      if (r.same) m.same = r.same;
       else { Object.assign(m, {result: {n: r.n}, diff: diffLine(base, draft)}); Object.assign(ui, {scheme: 'W', ver: null, view: 'image', tab: 'scheme'}); if (!narrow()) ui.left = true; }
     }
     if (!A.work && ui.scheme === 'W') ui.scheme = l.schemes?.[0]?.id || 'A';
@@ -627,6 +632,19 @@ const reset = () => { const theme = state.theme; state = fresh(); state.theme = 
 const agentDemo = l => ({status: 'idle', convId: 'C9', startedAt: Date.now() - 40 * 60e3, ...demoConv(l, [prompts[0]], 40)});
 // 三轮：v1 新中式 → v2 轻奢 → 再要一次轻奢（结果相同，不生成新版本）
 const versionsDemo = l => ({status: 'idle', convId: 'C9', startedAt: Date.now() - 60 * 60e3, ...demoConv(l, [prompts[0], prompts[1], prompts[1]], 60)});
+// 答复状态：一版 v1 之后，问答、结果相同、校验没过、中途停止、模型失败各一轮（答复下方只有一行小字，失败时一行红字）
+function statusDemo(l) {
+  const A = {status: 'idle', convId: 'C9', startedAt: Date.now() - 60 * 60e3, ...demoConv(l, [prompts[0]], 60)}, model = '深度设计';
+  const turns = [
+    ['客厅现在用的什么石材？', {text: '客厅地面是白色细纹大理石，1200×2400 大板直铺；电视墙用深色金脉石，地面四周是深色波打线。'}],
+    ['保留深色金脉石波打线', {text: '波打线本来就是深色金脉石，宽 150 mm，这一轮保持不变。', same: 1}],
+    ['客厅地面换成 600×600 的爵士白', {text: '已按 600×600 正铺客厅地面，其余饰面不变。', note: '没通过校验，仍是 v1', issues: ['爵士白最小供货规格 800×800，600×600 不在范围内']}],
+    ['把餐厅也换成浅色', {stopped: 1}],
+    ['改一下这个茶几', {failed: true}],
+  ];
+  for (const [q, m] of turns) A.messages.push({role: 'user', text: q}, {role: 'ai', model, ...m});
+  return A;
+}
 function adoptDemo(l, n) { const w = l.agent.work, v = w.versions[n - 1]; w.adopted = {n, scheme: 'D'};
   l.schemes = [...l.schemes, {id: 'D', title: v.title, finishes: v.finishes, soft: v.soft, pending: true, origin: {conv: l.agent.convId, n, mi: v.mi, at: v.at}}]; l.revisions = {...l.revisions, D: 1};
   l.agent.messages.push({role: 'sys', text: `已采用 v${n} 为待审方案 D`}); return l; }
@@ -702,6 +720,7 @@ const R = {
   'adopt-confirm': ['版本与对比', '采用 v2 · 确认', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); setTimeout(() => confirmModal('adopt', 'L1:2'), 250); }],
   'adopted': ['版本与对比', '已采用 v2 为待审方案 D', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); adoptDemo(l, 2); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
   'adopt-update': ['版本与对比', 'v1 已采用后又改出 v2（可再采用更新方案 D）', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); adoptDemo(l, 1); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
+  'agent-status': ['Agent 助手', '答复状态：问答、结果相同、校验没过、停止、失败', () => { reset(); const l = leadById('L1'); l.agent = statusDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
   'agent-nomodel': ['Agent 助手', '模型服务无响应', () => { reset(); leadById('L1').agent = {status: 'nomodel', forceNoModel: true, messages: [{role: 'user', text: prompts[0]}, {role: 'ai', text: '「深度设计」的服务暂时没有响应，这次请求没有执行，不会模拟结果。可以稍后重试或改选其他模型。', fallback: true}], candidate: null}; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
   'agent-model-menu': ['选择模型', '展开模型列表', () => { reset(); state.ui.L1 = {agent: true}; go('/lead/L1'); setTimeout(() => { state.modelMenu = true; save(); render(); }, 80); }],
   'agent-switch': ['选择模型', '候选之后切换模型', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].model = '深度设计'; l.agent.model = 'm2'; l.agent.messages.push({role: 'sys', text: '已切换到「快速修改」，从下一步起使用'}); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
@@ -784,8 +803,8 @@ const actions = {
     Object.assign(uiOf(l), {agent: true, histView: conv.current ? null : conv.id, histTurn: {conv: conv.id, mi: o.mi}}); if (narrow()) uiOf(l).left = false; },
   'agent-stop': () => { const l = current(), A = l.agent;
     if (!A.frozen) { A.stop = true; return; }
-    const ui = uiOf(l), m = A.messages.at(-1); m.trace = m.trace.map(st => st.status === 'now' ? stepFor(st, 'stopped') : st);
-    l.agent = {...A, frozen: false, status: 'idle', focus: null, draft: null, messages: [...A.messages, {role: 'sys', text: `已停止：方案没有改变${A.work ? `，仍是 v${A.work.versions.length}` : ''}`}]}; if (!A.work) ui.scheme = l.schemes?.[0]?.id || 'A'; },
+    const ui = uiOf(l), m = A.messages.at(-1); m.trace = m.trace.map(st => st.status === 'now' ? stepFor(st, 'stopped') : st); m.stopped = A.work?.versions.length || 0;
+    l.agent = {...A, frozen: false, status: 'idle', focus: null, draft: null}; if (!A.work) ui.scheme = l.schemes?.[0]?.id || 'A'; },
   // 回看某一步：当前对话 → 画面切到那一版；历史对话 → 临时以只读方式显示那段对话里的版本
   'step-focus': el => { const l = current(), A = l.agent, [ref, mi, si] = el.dataset.v.split(':'), conv = convById(A, ref), m = conv.messages[+mi], st = m.trace[+si], n = m.result?.n;
     m.open = m.open === +si ? null : +si;

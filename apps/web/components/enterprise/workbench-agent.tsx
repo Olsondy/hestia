@@ -160,7 +160,8 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
           : !lines.length && block !== 'none' && <p className="agent-intro">说出客户的要求，Agent 在企业石材库与软装目录内出整体方案（硬装 + 软装）。改了方案就存为工作方案的新版本，客户看不到，由你决定采用哪一版。</p>}
       {lines.map(line => line.role === 'me' ? <div key={line.key} className="msg msg--me">{line.text}</div>
         : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} version={versionOf(line.task?.conversation?.outcome?.version?.id)}
-          adopted={adopted} ro={ro} onShow={onShow} onAdopt={onAdopt} steps={line.current ? steps : []} latestN={versions.at(-1)?.n ?? null} onFocus={onFocus}/>)}
+          adopted={adopted} ro={ro} onShow={onShow} onAdopt={onAdopt} steps={line.current ? steps : []} latestN={versions.at(-1)?.n ?? null} onFocus={onFocus}
+          onRetry={line.current && line.task?.status === 'failed' && !off ? () => submit(null, line.task!.conversation!.input.message) : undefined}/>)}
       {ro && <Note kind="info" title="平台支持 · 只读">可以查看对话、设计过程与方案版本，不能发送消息、停止、采用或发布。</Note>}
       {block === 'none' && <Note kind="hint" title="未开通">本企业还没有可用的模型，Agent 暂时不能出方案，不会模拟结果。{ro ? '模型在平台后台分配。' : workspace.role === 'admin'
         ? <>可在<Link className="text-link" href={`${base}/settings/models`}>企业设置</Link>里启用模型；没有可启用的模型时请联系我方开通。</> : '请联系企业管理员。'}</Note>}
@@ -190,9 +191,9 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
   </aside>;
 }
 
-function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, latestN, onFocus }: { line: Line; model: string | null; version: SchemeVersionView | undefined;
+function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, latestN, onFocus, onRetry }: { line: Line; model: string | null; version: SchemeVersionView | undefined;
   adopted: { n: number } | null; ro: boolean; onShow: (id: string) => void; onAdopt: (id: string) => void; steps: StepView[]; latestN: number | null;
-  onFocus: (step: StepView, version: number | null) => void }) {
+  onFocus: (step: StepView, version: number | null) => void; onRetry?: () => void }) {
   const task = line.task, outcome = task?.conversation?.outcome, conflicts = outcome?.schemeIssues?.filter(i => i.severity === 'conflict') ?? [];
   if (!task) return line.text ? <div className="msg msg--ai"><ReplyText className="msg__text" text={line.text}/></div> : null;
   const phase = busy(task) ? task.status === 'queued' ? '已接收，正在排队' : task.status === 'retry_wait' ? '处理中断，正在恢复' : phaseText[task.conversation?.phase ?? 'accepted'] : null;
@@ -201,13 +202,13 @@ function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, 
     <RunBlock steps={steps} running={running} phase={phase} stopped={stopped} version={version?.n ?? null} onFocus={step => onFocus(step, version?.n ?? null)}/>
     {line.text && <ReplyText className="msg__text" text={line.text}/>}
     {phase && !steps.length && !running && <ol className="steps"><li className="now">{phase}</li></ol>}
-    {stopped && <p className="msg__note">已停止：方案没有改变{latestN ? `，仍是 v${latestN}` : ''}。</p>}
-    {outcome?.note ? <p className="msg__note">{outcome.note}</p>
-      : outcome && outcome.kind !== 'scheme_version' && (outcome.kind === 'no_change' || !line.text) && !line.text.includes(outcome.message) && <p>{outcome.message}</p>}
     {version && <p className="msg__version"><b>v{version.n}</b>{diffLine(version.diff) ? ` · ${diffLine(version.diff)}` : ''}</p>}
     {conflicts.length > 0 && <ul className="issues">{conflicts.slice(0, 5).map((issue, i) => <li key={i}>{issue.message}</li>)}</ul>}
-    {task.error && <p className="danger">{task.error.message}</p>}
-    {model && !busy(task) && <small className="msg__meta">由「{model}」生成</small>}
+    {task.error ? <p className="msg__err"><Icon name="alert" size={14} strokeWidth={1.6}/><span>{task.error.message}</span>
+      {onRetry && <><span className="msg__sep" aria-hidden="true">·</span><button type="button" className="msg__retry" onClick={onRetry}>重新发送</button></>}</p>
+      // One quiet line under the reply: who answered, and when a change made no version, why ("结果和 v1 相同").
+      : !running && (stopped || model) && <small className="msg__meta">{stopped ? `已停止${latestN ? ` · 仍是 v${latestN}` : ''}`
+        : `由「${model}」生成${outcome?.kind === 'no_change' && outcome.note ? ` · ${outcome.note}` : ''}`}</small>}
     {version && <span className="msg__acts"><button className="btn btn--secondary btn--sm" onClick={() => onShow(version.id)}>查看 v{version.n}</button>
       {adopted?.n !== version.n && <button className="btn btn--secondary btn--sm" disabled={ro || version.stale} {...roProps(ro)} onClick={() => onAdopt(version.id)}>采用 v{version.n}</button>}</span>}
   </div>;

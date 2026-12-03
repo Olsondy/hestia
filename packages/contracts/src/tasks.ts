@@ -30,7 +30,7 @@ export type ConversationOutcome = { kind: 'answer' | 'clarification' | 'applied'
   operationId?: string; projectRevision?: number; objectId?: string; candidateId?: string; candidateRevision?: number; checkId?: string; planReport?: LayoutPlan;
   /** K06-4: the working-scheme version this turn saved, or why the proposal was not saved. */
   version?: { id: string; n: number }; schemeIssues?: SchemeCandidateIssue[];
-  /** K06-4: the application's conclusion when the turn made no version (no change, still vN), shown under the reply. */
+  /** K06-4: when a change made no version, the short conclusion on the reply's meta line ("结果和 v1 相同", "没通过校验，仍是 v1"). */
   note?: string };
 export const conversationInputSchema = z.discriminatedUnion('kind', [
   z.object({ operationId: idSchema, expectedIntentVersion: z.number().int().positive(), expectedRevision: z.number().int().positive(),

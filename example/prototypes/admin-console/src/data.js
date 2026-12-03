@@ -21,9 +21,9 @@ const day = (d, h = 10, m = 0) => { const t = new Date(); t.setDate(t.getDate() 
 // 模型服务：一组接口地址 + 密钥（+ 协议级兼容设置）。连通测试、获取模型列表都按服务进行。
 export function seedServices() {
   return [
-    {id: 's1', name: '示例供应商甲', protocol: 'chat', baseUrl: 'https://api.vendor-a.example/v1', keyTail: '3f9a', timeout: 120, concurrency: 16,
+    {id: 's1', name: 'Magpie 网关', protocol: 'chat', baseUrl: 'https://magpie.gateway.example/v1', keyTail: '3f9a', timeout: 120, concurrency: 16,
       compat: {usageInStream: true, maxTokensField: 'max_tokens', thinkingParam: 'enable_thinking'},
-      ping: {at: day(0, 9, 40), ok: true, ms: 860}, catalog: {at: day(11, 10, 12), ids: ['design-large', 'edit-fast', 'design-v1', 'vision-plus', 'embed-small']}},
+      ping: {at: day(0, 9, 40), ok: true, ms: 860}, catalog: {at: day(11, 10, 12), ids: ['codex/gpt-6.2-sol', 'deepseek/deepseek-flash', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v3.2', 'claude/claude-sonnet-5-5']}},
     {id: 's2', name: '示例供应商乙', protocol: 'anthropic', baseUrl: 'https://api.vendor-b.example', keyTail: 'k7Qe', timeout: 120, concurrency: 4,
       compat: {apiVersion: '2023-06-01'}, ping: {at: day(0, 9, 40), ok: true, ms: 1180}, catalog: {at: day(20, 14, 50), ids: ['context-pro', 'context-lite']}},
     {id: 's3', name: '示例供应商丙', protocol: 'responses', baseUrl: 'https://gateway.vendor-c.example/v1', keyTail: 'x81D', timeout: 60, concurrency: 4,
@@ -34,18 +34,18 @@ export function seedServices() {
 // 模型：服务里启用的一个模型 ID。显示名称、单价、调用参数与接入检查都按模型 ID 分别设置。
 export function seedModels() {
   return [
-    {id: 'm1', service: 's1', modelId: 'design-large', name: '深度设计', description: '整套方案、跨房间取舍时用；速度较慢。', maxOutput: 8000, params: {thinking: 'on'},
+    {id: 'm1', service: 's1', modelId: 'codex/gpt-6.2-sol', name: 'GPT-6.2 Sol（经 Magpie 订阅）', description: '整套方案、跨房间取舍时用；速度较慢。', maxOutput: 8000, params: {thinking: 'on'},
       prices: [{from: day(41), input: 400, output: 1600}, {from: day(11), input: 320, output: 1280}], state: 'admitted',
       check: {at: day(11, 10, 24), by: '运维甲', seconds: 18, results: passed}},
-    {id: 'm2', service: 's1', modelId: 'edit-fast', name: '快速修改', description: '换石材、改铺法等明确的局部修改；响应快。', maxOutput: 2000, params: {thinking: 'off'},
+    {id: 'm2', service: 's1', modelId: 'deepseek/deepseek-flash', name: 'DeepSeek Flash（经 Magpie）', description: '响应快，适合问答与小改', maxOutput: 2000, params: {thinking: 'off'},
       prices: [{from: day(41), input: 80, output: 200}], state: 'admitted', check: {at: day(11, 10, 31), by: '运维甲', seconds: 9, results: passed}},
-    {id: 'm3', service: 's2', modelId: 'context-pro', name: '长上下文', description: '资料多、需求反复修改的复杂项目。', maxOutput: 8000, params: {thinking: true, thinkingBudget: 4000},
+    {id: 'm3', service: 's1', modelId: 'deepseek/deepseek-v4-pro', name: 'DeepSeek V4 Pro（经 Magpie）', description: '资料多、需求反复修改的复杂项目。', maxOutput: 8000, params: {thinking: 'on'},
       prices: [{from: day(20), input: 2100, output: 10500}], state: 'admitted', check: {at: day(20, 15, 2), by: '运维甲', seconds: 24, results: passed}},
-    {id: 'm4', service: 's3', modelId: 'reason-mini', manual: true, name: '推理增强', description: '试接入，尚未分配给企业。', maxOutput: 4000, params: {reasoning: 'medium'},
+    {id: 'm4', service: 's3', modelId: 'reason-mini', manual: true, name: 'reason-mini', description: '试接入，尚未分配给企业。', maxOutput: 4000, params: {reasoning: 'medium'},
       prices: [{from: day(1), input: 110, output: 440}], state: 'failed',
       check: {at: day(1, 16, 40), by: '运维甲', seconds: 12, results: {connect: 'ok', stream: 'ok', tools: 'fail', toolStream: 'todo', protocol: 'todo', usage: 'ok'},
         failure: '工具调用：模型没有返回工具调用（结束原因为 stop），Hestia 的 Agent 无法使用这个模型。'}},
-    {id: 'm5', service: 's1', modelId: 'design-v1', name: '旧版设计模型', description: '已被「深度设计」替代。', maxOutput: 4000, params: {thinking: 'unset'},
+    {id: 'm5', service: 's1', modelId: 'deepseek/deepseek-v3.2', name: 'DeepSeek V3.2（经 Magpie）', description: '已被「DeepSeek V4 Pro（经 Magpie）」替代。', maxOutput: 4000, params: {thinking: 'unset'},
       prices: [{from: day(70), input: 400, output: 1600}], state: 'disabled', check: {at: day(70, 9, 0), by: '运维甲', seconds: 21, results: {...passed, usage: 'unsupported'}}},
   ];
 }
@@ -55,7 +55,7 @@ export const pingOutcome = {
   s1: {ok: true, ms: 920}, s2: {ok: false, code: '超时', reason: '20 秒内没有响应，服务商可能在限流或故障'}, s3: {ok: true, ms: 640},
 };
 export const fetchOutcome = {
-  s1: {ids: ['design-large', 'design-large-2511', 'edit-fast', 'design-v1', 'vision-plus', 'embed-small']},
+  s1: {ids: ['codex/gpt-6.2-sol', 'codex/gpt-6.2-sol-mini', 'deepseek/deepseek-flash', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v3.2', 'claude/claude-sonnet-5-5']},
   s2: {ids: ['context-pro', 'context-lite', 'context-max']},
   s3: {unsupported: true, code: 'HTTP 404'},
 };
@@ -96,14 +96,14 @@ export const memberUsage = [
 export function seedAudit() {
   return [
     {at: day(0, 9, 12), who: '运维甲', action: '调整额度', target: '演示家装企业', text: '月度额度 ¥2,000.00 → ¥3,000.00'},
-    {at: day(1, 16, 40), who: '运维甲', action: '接入检查', target: '推理增强', text: '未通过：工具调用'},
+    {at: day(1, 16, 40), who: '运维甲', action: '接入检查', target: 'reason-mini', text: '未通过：工具调用'},
     {at: day(1, 16, 31), who: '运维甲', action: '启用模型 ID', target: '示例供应商丙', text: 'reason-mini（手动添加）'},
     {at: day(1, 16, 30), who: '运维甲', action: '获取模型列表', target: '示例供应商丙', text: '失败：HTTP 404'},
-    {at: day(11, 10, 31), who: '运维甲', action: '接入检查', target: '快速修改', text: '通过'},
-    {at: day(11, 10, 26), who: '运维甲', action: '修改单价', target: '深度设计', text: '输入 ¥4.00 → ¥3.20、输出 ¥16.00 → ¥12.80（元 / 百万 token），从下一次调用起生效'},
-    {at: day(11, 10, 20), who: '运维甲', action: '更换密钥', target: '示例供应商甲', text: '密钥已更换（末四位 3f9a）'},
-    {at: day(12, 14, 0), who: '运维甲', action: '停用模型', target: '旧版设计模型', text: '2 家企业受影响'},
-    {at: day(20, 15, 2), who: '运维甲', action: '接入检查', target: '长上下文', text: '通过'},
-    {at: day(20, 14, 40), who: '运维甲', action: '分配模型', target: '演示家装企业', text: '新增：长上下文'},
+    {at: day(11, 10, 31), who: '运维甲', action: '接入检查', target: 'DeepSeek Flash（经 Magpie）', text: '通过'},
+    {at: day(11, 10, 26), who: '运维甲', action: '修改单价', target: 'GPT-6.2 Sol（经 Magpie 订阅）', text: '输入 ¥4.00 → ¥3.20、输出 ¥16.00 → ¥12.80（元 / 百万 token），从下一次调用起生效'},
+    {at: day(11, 10, 20), who: '运维甲', action: '更换密钥', target: 'Magpie 网关', text: '密钥已更换（末四位 3f9a）'},
+    {at: day(12, 14, 0), who: '运维甲', action: '停用模型', target: 'DeepSeek V3.2（经 Magpie）', text: '2 家企业受影响'},
+    {at: day(20, 15, 2), who: '运维甲', action: '接入检查', target: 'DeepSeek V4 Pro（经 Magpie）', text: '通过'},
+    {at: day(20, 14, 40), who: '运维甲', action: '分配模型', target: '演示家装企业', text: '新增：DeepSeek V4 Pro（经 Magpie）'},
   ];
 }

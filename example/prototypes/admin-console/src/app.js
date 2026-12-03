@@ -3,7 +3,7 @@
 import {icon} from '../../client-h5/src/icons.js';
 import {admin, protocols, checkItems, seedServices, seedModels, seedWorkspaces, months, usage, seedAudit, pingOutcome, fetchOutcome} from './data.js';
 
-const KEY = 'hestia.admin-console.v4';
+const KEY = 'hestia.admin-console.v5';
 const XP = {sun: 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0', moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z',
   download: 'M12 3v13m-5-5 5 5 5-5M4 21h16', minus: 'M5 12h14', dot: 'M12 12h.01'};
 const ic = (n, s = 18) => XP[n] ? `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${XP[n]}"/></svg>` : icon(n, s);
@@ -237,7 +237,7 @@ function ModelScreen(id) {
     <div class="split">
       <div class="split__main">
         <section class="panel"><div class="panel__head"><h2 class="panel__title">成员看到的信息</h2></div><div class="panel__body form-grid">
-          ${Field('显示名称', Input('name', d.name, {placeholder: '例如：深度设计'}), '成员在 Agent 里按这个名称选择；默认是模型 ID。')}
+          ${Field('显示名称', Input('name', d.name, {placeholder: '例如：DeepSeek Flash'}), '成员在 Agent 里按这个名称选择；默认是模型 ID。')}
           ${Field('模型 ID', `<span class="input input--mono input--ro">${esc(m.modelId)}</span>`, '来自服务的模型列表，不能修改。')}
           <div class="span-2">${Field('说明', Input('description', d.description, {placeholder: '一句话说明适合做什么，例如：整套方案时用，速度较慢'}))}</div></div></section>
         <section class="panel"><div class="panel__head"><h2 class="panel__title">调用参数</h2><span class="small muted">只对这个模型生效</span></div><div class="panel__body">
@@ -342,7 +342,7 @@ const R = {
   'svc-fetching': ['模型服务', '获取模型列表中', () => { reset(); runFetch('s2'); go('/services/s2'); }],
   'svc-fetched': ['模型服务', '重新获取后出现新的模型 ID', () => { reset(); applyFetch('s1'); go('/services/s1'); }],
   'svc-unsupported': ['模型服务', '服务不提供模型列表（手动添加）', () => { reset(); go('/services/s3'); }],
-  'svc-stale': ['模型服务', '改了接口地址 · 需重新检查', () => { reset(); svcDraft('s1').baseUrl = 'https://api.vendor-a.example/v2'; go('/services/s1'); }],
+  'svc-stale': ['模型服务', '改了接口地址 · 需重新检查', () => { reset(); svcDraft('s1').baseUrl = 'https://magpie.gateway.example/v2'; go('/services/s1'); }],
   'svc-key': ['模型服务', '更换密钥', () => { reset(); svcDraft('s1').replacingKey = true; go('/services/s1'); }],
   'model-ok': ['模型', '已准入 · Chat Completions', () => { reset(); go('/models/m1'); }],
   'model-anthropic': ['模型', '已准入 · Anthropic Messages', () => { reset(); go('/models/m3'); }],

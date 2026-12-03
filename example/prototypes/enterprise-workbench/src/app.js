@@ -6,7 +6,7 @@ import {swatchURL} from '../../client-h5/src/stone.js';
 import {renderImage, mountViewer} from '../../client-h5/src/render3d.js';
 import {member, followName, followOrder, statusInfo, seedLeads, lastEvent, needsAction, seedAI, aiUsage, supportAgent, seedVisits} from './data.js';
 
-const KEY = 'hestia.enterprise-workbench.v6';
+const KEY = 'hestia.enterprise-workbench.v7';
 const XP = {gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M21 21l-5-5', spark: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 17l.7 1.8 1.8.7-1.8.7L19 22l-.7-1.8-1.8-.7 1.8-.7z',
   panel: 'M3 4h18v16H3zM9 4v16', sun: 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0', moon: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z'};
 const ic = (n, s = 18) => XP[n] ? `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${XP[n]}"/></svg>` : icon(n, s);
@@ -250,13 +250,22 @@ function agentBlock(A) {
   if (quotaLeft() <= 0) return 'quota';
   const m = pickedModel(A); return !m || !m.enabled || m.platform !== 'ok' ? 'model' : null;
 }
-function ModelBar(A, block) {
+function ModelPick(A, block) {
   if (block === 'none') return '';
   const m = pickedModel(A), bad = block === 'model';
-  const menu = state.modelMenu ? `<div class="model-menu" role="listbox" aria-label="选择模型">${usable().map(x => `<button role="option" aria-selected="${x.id === m?.id}" data-act="model-set" data-v="${x.id}"><span><b>${esc(x.name)}${x.id === state.ai.defaultModel ? '<em>默认</em>' : ''}</b><small><span class="mono">${esc(x.modelId)}</span> · ${esc(x.description)}</small></span>${x.id === m?.id ? icon('check', 14) : ''}</button>`).join('')}
-    <p>列出本企业已启用的全部模型。切换后从下一步起生效，已完成的步骤不重做。</p></div>` : '';
-  return `<div class="model-bar">${menu}<button type="button" class="model-pick${bad ? ' model-pick--bad' : ''}" data-act="model-menu" aria-haspopup="listbox" aria-expanded="${state.modelMenu}"><span class="muted">模型</span><b>${esc(m?.name || '请选择')}</b>${bad ? '<em>不可用</em>' : ''}${icon('down', 14)}</button>
-    <span class="model-bar__left${block === 'quota' ? ' danger' : ''}">${block === 'quota' ? '本月额度已用完' : state.ai.quota == null ? '本月额度不限' : `本月剩余 <span class="num">${yuan(quotaLeft())}</span>`}</span></div>`;
+  const menu = state.modelMenu ? `<div class="model-menu" role="listbox" aria-label="选择模型">${usable().map(x => `<button type="button" role="option" aria-selected="${x.id === m?.id}" data-act="model-set" data-v="${x.id}"><span><b>${esc(x.name)}${x.id === state.ai.defaultModel ? '<em>默认</em>' : ''}</b><small><span class="mono">${esc(x.modelId)}</span> · ${esc(x.description)}</small></span>${x.id === m?.id ? icon('check', 14) : ''}</button>`).join('')}
+    <p>切换后从下一步起生效</p></div>` : '';
+  return `<div class="model-bar">${menu}<button type="button" class="model-pick${bad ? ' model-pick--bad' : ''}" data-act="model-menu" aria-haspopup="listbox" aria-expanded="${state.modelMenu}" aria-label="选择模型，当前：${esc(m?.name || '未选择')}" title="选择模型"><b>${esc(m?.name || '选择模型')}</b>${bad ? '<em>不可用</em>' : ''}${icon('down', 14)}</button></div>`;
+}
+const Quota = block => block === 'none' ? '' : `<p class="composer-quota${block === 'quota' ? ' danger' : ''}">${block === 'quota' ? '本月额度已用完' : state.ai.quota == null ? '本月额度不限' : `本月剩余 <span class="num">${yuan(quotaLeft())}</span>`}</p>`;
+// 输入框：一个整体，上为文字、下为工具条（模型在左、名称完整显示，发送 / 停止在右），额度小字在框下；回车发送，Shift+回车换行
+function Composer(l, A, block, s, off) {
+  const st = A.status, text = uiOf(l).say || '';
+  const hint = s?.archived ? '正在查看历史版本，回到当前画面后再继续' : s?.work ? `基于 v${s.n} 继续调整，例如：背景墙再浅一点` : '描述客户的要求，例如：二层主卧换成轻奢风';
+  const act = st === 'running' ? `<button class="composer__send composer__send--stop" type="button" data-act="agent-stop" aria-label="停止" title="停止"><span></span></button>`
+    : `<button class="composer__send" type="submit" aria-label="发送" title="发送（回车）"${off || !text.trim() ? ' disabled' : ''}>${icon('send', 16)}</button>`;
+  return `<form class="composer${off && st !== 'running' ? ' composer--off' : ''}" data-form="agent"><label class="sr-only" for="agent-text">告诉 Agent 客户的要求</label><textarea id="agent-text" name="text" rows="3" maxlength="300" placeholder="${hint}"${off ? ' disabled' : ''}>${esc(text)}</textarea>
+    <div class="composer__bar">${ModelPick(A, block)}${act}</div></form>${Quota(block)}`;
 }
 // ---------- 对话（ADR-0020 修订）：始终一个窗口，先后多段对话；只有成员点「开始新对话」才结束当前对话，结束后只读、不能恢复。
 // 记忆由 Agent 在后台维护，不在界面展示；界面展示的是对话本身和设计过程。
@@ -303,7 +312,7 @@ function changesOf(a, b) {
   return {ids, lines: [...ids.map(id => `${facetById[id].name}：${finText(a?.finishes?.[id])} → ${finText(b.finishes[id])}`), ...(a?.soft !== b.soft ? [`软装：${softById[a?.soft]?.name || '无'} → ${softById[b.soft].name}`] : [])]};
 }
 // 一轮设计（场景与实时运行共用的确定性结果）：在 base 上按步骤改，得到这一轮的方案
-function completedRun(text, base, model = '深度设计') {
+function completedRun(text, base, model = 'GPT-6.2 Sol（经 Magpie 订阅）') {
   const plan = designPlan(text);
   let cand = {title: plan.title, soft: base?.soft || 'modern', finishes: {...(base?.finishes || {})}};
   plan.steps.forEach(st => { cand = applyStep(cand, st); });
@@ -442,7 +451,7 @@ function AgentPanel(l, s) {
     <header class="float__head row"><div><b class="float__title">${ic('spark', 16)} Agent 助手</b><p class="muted">基于「${base}」继续 · 每改一次自动成为新的一版</p></div><span class="float__acts"><button class="icon-btn" data-act="hist-open" aria-label="历史对话" title="历史对话">${icon('clock', 16)}</button>${readonly() ? '' : `<button class="icon-btn" data-act="newchat-ask" aria-label="开始新对话" title="开始新对话"${!A.messages.length || st === 'running' ? ' disabled' : ''}>${icon('plus', 16)}</button>`}<button class="icon-btn" data-act="agent" aria-label="收起 Agent 助手">${icon('close', 16)}</button></span></header>
     <div class="float__body chat" id="agent-log">${msgs}${!A.messages.length && prev ? `<p class="hist-prev">上一段对话：${esc(convTitle(prev))} · <button type="button" class="text-link" data-act="hist-view" data-v="${prev.id}">查看</button></p>` : ''}${A.messages.length || block === 'none' ? '' : '<p class="agent-intro">说出客户的要求，Agent 在企业石材库与软装目录内出整体方案（硬装 + 软装）。每改一次自动记成新的一版，可以随时切换、对比；满意的版本采用后成为待审方案，客户才可能看到。</p>'}
       ${blocked}${!off && !A.work && !A.messages.length ? `<div class="agent-prompts">${prompts.map(t => `<button class="chip" data-act="agent-say" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}</div>
-    <div class="agent-foot">${ModelBar(A, block)}<form class="composer" data-form="agent"><textarea name="text" rows="2" maxlength="300" placeholder="${s?.archived ? '正在查看历史版本，回到当前画面后再继续' : s?.work ? `基于 v${s.n} 继续调整，例如：背景墙再浅一点` : '描述客户的要求，例如：二层主卧换成轻奢风'}"${off ? ' disabled' : ''}></textarea>${st === 'running' ? `<button class="btn btn--secondary agent-stop" type="button" data-act="agent-stop">停止</button>` : `<button class="btn btn--primary btn--icon" type="submit" aria-label="发送"${off ? ' disabled' : ''}>${icon('send', 16)}</button>`}</form></div></aside>`;
+    <div class="agent-foot">${Composer(l, A, block, s, off)}</div></aside>`;
 }
 function agentRun(l, text) {
   const A = l.agent ||= {status: 'idle', messages: []};
@@ -630,7 +639,7 @@ const agentDemo = l => ({status: 'idle', convId: 'C9', startedAt: Date.now() - 4
 const versionsDemo = l => ({status: 'idle', convId: 'C9', startedAt: Date.now() - 60 * 60e3, ...demoConv(l, [prompts[0], prompts[1], prompts[1]], 60)});
 // 答复状态：一版 v1 之后，问答、结果相同、校验没过、中途停止、模型失败各一轮（答复下方只有一行小字，失败时一行红字）
 function statusDemo(l) {
-  const A = {status: 'idle', convId: 'C9', startedAt: Date.now() - 60 * 60e3, ...demoConv(l, [prompts[0]], 60)}, model = '深度设计';
+  const A = {status: 'idle', convId: 'C9', startedAt: Date.now() - 60 * 60e3, ...demoConv(l, [prompts[0]], 60)}, model = 'GPT-6.2 Sol（经 Magpie 订阅）';
   const turns = [
     ['客厅现在用的什么石材？', {text: '客厅地面是白色细纹大理石，1200×2400 大板直铺；电视墙用深色金脉石，地面四周是深色波打线。'}],
     ['保留深色金脉石波打线', {text: '波打线本来就是深色金脉石，宽 150 mm，这一轮保持不变。', same: 1}],
@@ -717,10 +726,10 @@ const R = {
   'adopted': ['版本与对比', '已采用 v2 为待审方案 D', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); adoptDemo(l, 2); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
   'adopt-update': ['版本与对比', 'v1 已采用后又改出 v2（可再采用更新方案 D）', () => { reset(); const l = leadById('L1'); l.agent = versionsDemo(l); adoptDemo(l, 1); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
   'agent-status': ['Agent 助手', '答复状态：问答、结果相同、校验没过、停止、失败', () => { reset(); const l = leadById('L1'); l.agent = statusDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
-  'agent-nomodel': ['Agent 助手', '模型服务无响应', () => { reset(); leadById('L1').agent = {status: 'nomodel', forceNoModel: true, messages: [{role: 'user', text: prompts[0]}, {role: 'ai', text: '「深度设计」的服务暂时没有响应，这次请求没有执行，不会模拟结果。可以稍后重试或改选其他模型。', fallback: true}], candidate: null}; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
+  'agent-nomodel': ['Agent 助手', '模型服务无响应', () => { reset(); leadById('L1').agent = {status: 'nomodel', forceNoModel: true, messages: [{role: 'user', text: prompts[0]}, {role: 'ai', text: '「GPT-6.2 Sol（经 Magpie 订阅）」的服务暂时没有响应，这次请求没有执行，不会模拟结果。可以稍后重试或改选其他模型。', fallback: true}], candidate: null}; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
   'agent-model-menu': ['选择模型', '展开模型列表', () => { reset(); state.ui.L1 = {agent: true}; go('/lead/L1'); setTimeout(() => { state.modelMenu = true; save(); render(); }, 80); }],
-  'agent-switch': ['选择模型', '候选之后切换模型', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].model = '深度设计'; l.agent.model = 'm2'; l.agent.messages.push({role: 'sys', text: '已切换到「快速修改」，从下一步起使用'}); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
-  'agent-model-off': ['选择模型', '所选模型被平台停用', () => { reset(); const l = leadById('L1'); state.ai.models[1].platform = 'disabled'; l.agent = {status: 'idle', model: 'm2', candidate: null, messages: [{role: 'user', text: prompts[1]}, {role: 'ai', text: '「快速修改」已不可用（平台已停用），这一步没有执行，已有候选不受影响。请在下方改选模型后重试，不会自动换用其他模型。'}]}; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
+  'agent-switch': ['选择模型', '候选之后切换模型', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].model = 'GPT-6.2 Sol（经 Magpie 订阅）'; l.agent.model = 'm2'; l.agent.messages.push({role: 'sys', text: '已切换到「DeepSeek Flash（经 Magpie）」，从下一步起使用'}); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
+  'agent-model-off': ['选择模型', '所选模型被平台停用', () => { reset(); const l = leadById('L1'); state.ai.models[1].platform = 'disabled'; l.agent = {status: 'idle', model: 'm2', candidate: null, messages: [{role: 'user', text: prompts[1]}, {role: 'ai', text: '「DeepSeek Flash（经 Magpie）」已不可用（平台已停用），这一步没有执行，已有候选不受影响。请在下方改选模型后重试，不会自动换用其他模型。'}]}; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
   'agent-quota': ['选择模型', '本月额度已用完', () => { reset(); state.ai.used = state.ai.quota; state.ai.reserved = 0; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
   'agent-none': ['选择模型', '企业未开通模型', () => { reset(); state.ai.models = []; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
   'settings-models': ['企业设置', '设置 · 模型（企业管理员）', () => { reset(); go('/settings/models'); }],
@@ -938,6 +947,13 @@ function render() {
   root.querySelector('#gsearch')?.addEventListener('change', e => go('/leads?t=' + encodeURIComponent(e.target.value.trim())));
   root.querySelector('#dname')?.addEventListener('input', e => { state.draft.name = e.target.value; save(); });
   root.querySelector('#dnote')?.addEventListener('input', e => { state.draft.note = e.target.value; save(); });
+  const say = root.querySelector('#agent-text');
+  if (say) {
+    const grow = () => { say.style.height = 'auto'; say.style.height = `${say.scrollHeight}px`; }, send = say.form.querySelector('[type=submit]');
+    grow();
+    say.addEventListener('input', () => { const l = current(); if (l) uiOf(l).say = say.value; if (send) send.disabled = !say.value.trim(); grow(); save(); });
+    say.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (send && !send.disabled) say.form.requestSubmit(); } });
+  }
   const log = root.querySelector('#agent-log'), target = root.querySelector('.msg--target');
   if (target) target.scrollIntoView({block: 'center'}); else if (log) log.scrollTop = log.scrollHeight;
   // 对比分割线：拖动或方向键；只改 CSS 变量，不重绘
@@ -973,7 +989,7 @@ document.addEventListener('submit', e => {
     if (data.email.trim().toLowerCase() !== member.email || data.password !== member.password) { state.login = {email: data.email, error: data.email.includes('@') && data.password === member.password ? 'denied' : 'wrong'}; save(); render(); return; }
     state.session = true; state.login.error = null; save(); go('/');
   }
-  if (form.dataset.form === 'agent') { const t = (data.text || '').trim(); if (!t) return; agentRun(current(), t); save(); render(); return; }
+  if (form.dataset.form === 'agent') { const t = (data.text || '').trim(), l = current(); if (!t) return; uiOf(l).say = ''; agentRun(l, t); save(); render(); document.querySelector('#agent-text')?.focus(); return; }
   if (form.dataset.form === 'note') { const t = (data.note || '').trim(); if (!t) return; current().notes.push({by: member.name, at: Date.now(), text: t}); save(); render(); toast('备注已添加'); }
 });
 document.querySelector('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });

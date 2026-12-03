@@ -3,6 +3,7 @@
 // 详情是方案画面铺满、左侧面板悬浮；审核发布（W03）、分享管理（W04）与右侧 Agent 助手（W07）在同一画面。
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { followStatusNames, followStatuses, type ClientCatalogView, type FinishSchemeView, type FollowStatus, type LeadView, type RequestFinishView } from '../../../../packages/contracts/src/finish-requests';
 import { ClientError, get, maskPhone, operationId, post } from '../client/client-api';
@@ -138,13 +139,27 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
   // K06-4 (ADR-0021): the open conversation's working scheme sits in the scheme list as one entry, showing one version at a time.
   const conversation = useConversation(lead, !agentBlocked);
   const versions = conversation.data?.versions ?? [], adopted = conversation.data?.adopted ?? null;
-  const [ver, setVer] = useState<number | null>(null), shownN = Math.min(ver ?? versions.length, versions.length);
+  // ADR-0024: what the member is looking at lives in the address (?scheme=…&v=…&agent=1), so a refresh or a shared link
+  // opens the same view. Without it (or when it no longer exists) the default is the confirmed scheme, else the first.
+  const search = useSearchParams(), defaultId = confirmedId ?? lead.schemes[0]?.id;
+  const [ver, setVer] = useState<number | null>(() => Number(search.get('v')) || null), shownN = Math.min(ver ?? versions.length, versions.length);
   const working = versions.length ? asScheme(versions[shownN - 1]) : undefined;
   const list: Shown[] = [...lead.schemes, ...working ? [working] : []];
-  const [schemeId, setSchemeId] = useState(confirmedId ?? lead.schemes[0]?.id);
-  const [tab, setTab] = useState<Tab>('scheme'), [left, setLeft] = useState(true), [agent, setAgent] = useState(false), [view, setView] = useState<'image' | '3d' | 'plan'>('image');
+  const [schemeId, setSchemeId] = useState(() => { const asked = search.get('scheme');
+    return asked === 'work' || lead.schemes.some(s => s.id === asked) ? asked! : defaultId; });
+  const [tab, setTab] = useState<Tab>('scheme'), [left, setLeft] = useState(true), [agent, setAgent] = useState(() => search.get('agent') === '1'), [view, setView] = useState<'image' | '3d' | 'plan'>('image');
   const levels = levelsOf(lead.finishes), [level, setLevel] = useState(levels[0]?.[0] ?? '');
-  const scheme = schemeId === 'work' ? working ?? list[0] : list.find(s => s.id === schemeId) ?? list[0];
+  const fallback = list.find(s => s.id === defaultId) ?? list[0];
+  const scheme = schemeId === 'work' ? working ?? fallback : list.find(s => s.id === schemeId) ?? fallback;
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const put = (key: string, value: string | null) => { if (value) params.set(key, value); else params.delete(key); };
+    put('scheme', schemeId && schemeId !== defaultId ? schemeId : null);
+    put('v', schemeId === 'work' && ver ? String(ver) : null);
+    put('agent', agent ? '1' : null);
+    const query = params.toString(), next = `${window.location.pathname}${query ? `?${query}` : ''}`;
+    if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(window.history.state, '', next);
+  }, [schemeId, ver, agent, defaultId]);
   const latestN = versions.length, history = !!scheme?.version && scheme.version.n < latestN;
   const adoptedLetter = adopted ? letterOf(lead, adopted.schemeId) : '', adoptedPending = !!lead.schemes.find(s => s.id === adopted?.schemeId)?.pendingReview;
   const image = imageOf(scheme), a = actionsOf(lead);

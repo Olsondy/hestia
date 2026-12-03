@@ -54,7 +54,7 @@ function Router({ slug }: { slug: string }) {
 
   // Signed out → login (keeping the page asked for); a member on the login page → where they were going.
   useEffect(() => {
-    if (user.isSuccess && !user.data && !onLogin) go(`${base}/login${pathname === base ? '' : `?next=${encodeURIComponent(pathname)}`}`, true);
+    if (user.isSuccess && !user.data && !onLogin) go(`${base}/login${pathname === base ? '' : `?next=${encodeURIComponent(`${pathname}${search.size ? `?${search}` : ''}`)}`}`, true);
     if (onLogin && membership.data) go(safeNext(search.get('next'), base), true);
   }, [user.isSuccess, user.data, onLogin, membership.data, base, pathname, search, go]);
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);

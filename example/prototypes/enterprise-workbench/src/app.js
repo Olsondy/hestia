@@ -374,7 +374,7 @@ const dots = kind => `<span class="dots dots--${kind}" aria-hidden="true">${'<i>
 const adoptedText = (work, n) => n && work?.adopted && work.adopted.n === n ? ` · 已采用为方案 ${work.adopted.scheme}` : '';
 // ctx：ref 对话标识、mi 消息序号、live 当前对话、target 从方案追溯到的那一轮
 // 模型失败：红色小字 + 文字链接「重新发送」，不再另起按钮
-const errHTML = `<p class="msg__err">${ic('alert', 14)}<span>这一轮没有得到有效结果</span><span class="msg__sep" aria-hidden="true">·</span><button type="button" class="msg__retry" data-act="toast" data-v="演示：按原话重新发送这一轮">重新发送</button></p>`;
+const errHTML = `<p class="msg__err">${ic('alert', 14)}<span>这一轮没有得到有效结果<span class="msg__sep" aria-hidden="true">·</span><button type="button" class="msg__retry" data-act="toast" data-v="演示：按原话重新发送这一轮">重新发送</button></span></p>`;
 // 答复下方的一行小字，只在有话要说时出现：改了但没出新版本的原因、停止时仍是哪一版、这一版已采用为哪套方案
 const metaText = (m, n, work) => m.stopped != null ? `已停止${m.stopped ? ` · 仍是 v${m.stopped}` : ''}`
   : m.same ? `结果和 v${m.same} 相同` : m.note ? esc(m.note) : adoptedText(work, n).replace(/^ · /, '');

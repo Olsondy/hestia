@@ -239,8 +239,9 @@ export function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, 
     {line.text && <ReplyText className="msg__text" text={line.text}/>}
     {phase && !steps.length && !running && <ol className="steps"><li className="now">{phase}</li></ol>}
     {conflicts.length > 0 && <ul className="issues">{conflicts.slice(0, 5).map((issue, i) => <li key={i}>{issue.message}</li>)}</ul>}
-    {task.error ? <p className="msg__err"><Icon name="alert" size={14} strokeWidth={1.6}/><span>{task.error.message}</span>
-      {onRetry && <><span className="msg__sep" aria-hidden="true">·</span><button type="button" className="msg__retry" onClick={onRetry}>重新发送</button></>}</p>
+    {/* A failed turn is a small tinted bubble: icon and text on one line, the text wrapping inside it. */}
+    {task.error ? <p className="msg__err"><Icon name="alert" size={14} strokeWidth={1.6}/><span>{task.error.message}
+      {onRetry && <><span className="msg__sep" aria-hidden="true">·</span><button type="button" className="msg__retry" onClick={onRetry}>重新发送</button></>}</span></p>
       // Under the reply only when there is something to say: a change that made no version ("结果和 v1 相同"), or a stop.
       : !running && note && <small className="msg__meta">{note}</small>}
     {version && <span className="msg__acts"><button className="btn btn--secondary btn--sm" onClick={() => onShow(version.id)}>查看 v{version.n}</button>

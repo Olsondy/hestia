@@ -494,7 +494,6 @@ dialog.modal::backdrop{background:#0c0c0e66}
 .msg--sys{align-self:center;max-width:none;font:var(--t-small);color:var(--c-ink-2)}
 .msg__meta{display:block;margin-top:6px;font:var(--t-small);color:var(--c-ink-2)}
 .msg__acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.msg__version{font:var(--t-small);color:var(--c-ink-2)}.msg__version b{color:var(--c-ink);margin-right:2px}
 .msg__err{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-top:6px;font:var(--t-small);color:var(--c-danger)}
 .msg__sep{color:var(--c-ink-2)}
 .msg__retry{padding:0;border:0;background:none;font:inherit;color:var(--c-ink);text-decoration:underline;text-decoration-color:var(--c-line-strong);text-underline-offset:3px;cursor:pointer;transition:text-decoration-color var(--d-fast)}

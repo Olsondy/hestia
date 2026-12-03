@@ -31,13 +31,15 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const openByDefault = new Set(['understand', 'select', 'tile', 'check', 'render']);
 
 /** The design process above a reply: collapsed by default; while running the head shows the current step. */
-export function RunBlock({ steps, running, phase, stopped, version, onFocus }: { steps: StepView[]; running: boolean; phase: string | null; stopped: boolean;
+export function RunBlock({ steps, running, phase, stopped, version, elapsedMs, onFocus }: { steps: StepView[]; running: boolean; phase: string | null; stopped: boolean;
+  /** The whole turn, model time included; the steps only time the tools. */
+  elapsedMs?: number | null;
   version: number | null; onFocus: (step: StepView) => void }) {
   const [open, setOpen] = useState(false);
   if (!running && !steps.length) return null;
   const now = running ? steps.at(-1) : undefined, failed = !running && !version && steps.some(s => s.kind === 'check' && s.status === 'rejected');
   const state = running ? 'live' : stopped ? 'stopped' : failed ? 'fail' : 'done';
-  const total = steps.reduce((sum, s) => sum + s.elapsedMs, 0);
+  const total = elapsedMs ?? steps.reduce((sum, s) => sum + s.elapsedMs, 0);
   return <div className={`run run--${state}${open ? ' is-open' : ''}`}>
     <button type="button" className="run__head" aria-expanded={open} onClick={() => setOpen(!open)}>
       <Dots state={state}/>

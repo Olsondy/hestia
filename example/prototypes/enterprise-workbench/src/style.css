@@ -539,7 +539,7 @@ button.trace__head:hover{background:var(--c-surface-2)}
 .msg__meta{display:block;margin-top:6px;font:var(--t-small);color:var(--c-ink-2)}
 .msg__by{display:block;margin-bottom:2px;font:var(--t-small);color:var(--c-ink-2)}
 .msg__issues{margin-top:6px;padding-left:16px;list-style:disc;font:var(--t-small);color:var(--c-ink-2)}
-.msg__err{display:flex;align-items:flex-start;gap:6px;width:fit-content;max-width:100%;margin-top:6px;padding:7px 10px;border-radius:var(--r-md);background:color-mix(in srgb,var(--c-danger) 8%,transparent);font:var(--t-small);color:var(--c-danger)}
+.msg__err{display:flex;align-items:flex-start;gap:6px;width:fit-content;max-width:100%;margin-top:6px;padding:7px 10px;border-radius:var(--r-md);background:color-mix(in srgb,var(--c-danger) 13%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c-danger) 28%,transparent);font:var(--t-small);color:var(--c-danger)}
 .msg__err>svg{flex:none;margin-top:2px}
 .msg__err>span{min-width:0}
 .msg__sep{margin:0 4px;color:var(--c-ink-2)}

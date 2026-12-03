@@ -5,7 +5,7 @@
 // that room closer with its stone summary, and 入户查看 goes to the realistic eye-level shot of the room. `plan` shows
 // the same model as a floor plan (straight down, sectioned at 1.2 m) in real, white-model or line surfaces.
 // 夜景 switches to night lighting with the lamps on.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SpatialScene, RoomEntry, MaterialMode } from '../../../../packages/scene-runtime/src/scene';
 import type { SceneSnapshot } from './client-api';
 import { pointInPolygon } from '../../../../packages/contracts/src/building';
@@ -20,7 +20,9 @@ const surfaces: [MaterialMode, string][] = [['real', '真实材质'], ['white', 
  * `night` / `onNightChange` let the page own the 日景 / 夜景 switch (H5 puts it in the stage's top row); without them
  * the viewer shows its own switch (workbench).
  */
-export function SchemeViewer({ scene, plan = false, night: nightProp, onNightChange }: { scene: SceneSnapshot | undefined; plan?: boolean; night?: boolean; onNightChange?: (night: boolean) => void }) {
+export function SchemeViewer({ scene, plan = false, night: nightProp, onNightChange, onReady, tools }: { scene: SceneSnapshot | undefined; plan?: boolean; night?: boolean; onNightChange?: (night: boolean) => void;
+  /** The loaded view (null when replaced), e.g. for the workbench's 用这个角度出图 (K06-9). */ onReady?: (view: SpatialScene | null) => void;
+  /** Workbench actions shown beside the 日景 / 夜景 switch. */ tools?: ReactNode }) {
   const host = useRef<HTMLDivElement>(null), view = useRef<SpatialScene | null>(null);
   const labels = useRef(new Map<string, HTMLButtonElement>());
   const [rooms, setRooms] = useState<RoomEntry[]>([]);
@@ -35,6 +37,7 @@ export function SchemeViewer({ scene, plan = false, night: nightProp, onNightCha
   const setNight = (value: boolean) => { if (controlled) onNightChange(value); else setOwnNight(value); };
   const [surface, setSurface] = useState<MaterialMode>('real');
   const planRef = useRef(plan); planRef.current = plan;
+  const readyRef = useRef(onReady); readyRef.current = onReady;
   const focus = useRef<(id: string) => void>(() => {});
   const selected = useRef<string | null>(null);
   useEffect(() => {
@@ -85,9 +88,9 @@ export function SchemeViewer({ scene, plan = false, night: nightProp, onNightCha
       instance.setSafeArea(overlayInsets(host.current));
       if (first) instance.applyCameraPreset(first.id, { interactive: true });
       if (planRef.current) instance.setPlan(true);
-      setOwnNight(false); setSurface('real'); setLoaded(n => n + 1); setStep(null);
+      setOwnNight(false); setSurface('real'); setLoaded(n => n + 1); setStep(null); readyRef.current?.(instance);
     }).catch(() => { if (!disposed) { setStep(null); setError('此浏览器暂时无法显示 3D。请以效果图为准。'); } });
-    return () => { disposed = true; unsubscribe(); view.current?.dispose(); view.current = null; };
+    return () => { disposed = true; unsubscribe(); view.current?.dispose(); view.current = null; readyRef.current?.(null); };
   }, [scene]);
 
   // Labels mount after the first frames; draw once more so they appear without waiting for a camera move.
@@ -135,8 +138,8 @@ export function SchemeViewer({ scene, plan = false, night: nightProp, onNightCha
         <span>{scene ? step?.label : '正在下载 3D 场景'}…</span>
         <span className="stage__progress" aria-hidden="true"><i style={{ transform: `scaleX(${scene ? step?.progress ?? 1 : .05})` }}/></span>
       </div>}
-    {!controlled && !plan && rooms.length > 0 && <button type="button" className="media-tag stage__light" aria-pressed={night} onClick={toggleNight}>
-      <Icon name={night ? 'moon' : 'sun'} size={14}/>{night ? '夜景' : '日景'}</button>}
+    {!controlled && !plan && rooms.length > 0 && <div className="stage__tools">{tools}
+      <button type="button" className="media-tag" aria-pressed={night} onClick={toggleNight}><Icon name={night ? 'moon' : 'sun'} size={14}/>{night ? '夜景' : '日景'}</button></div>}
     {mode.kind === 'room' && current && <div className="stage__room" data-stage-ui>
       <div className="stage__room-text"><b>{current.name}</b>{summary.length ? summary.map(line => <small key={line}>{line}</small>) : <small>这个房间没有铺石材</small>}</div>
       {current.interiorPreset && !plan && <button className="stage__room-enter" onClick={() => enter(current)}>入户查看</button>}

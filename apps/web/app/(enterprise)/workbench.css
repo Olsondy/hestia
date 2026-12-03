@@ -477,8 +477,8 @@ dialog.modal::backdrop{background:#0c0c0e66}
 .stage__progress{width:160px;height:3px;border-radius:2px;background:var(--c-line);overflow:hidden}
 .stage__progress i{display:block;height:100%;background:var(--c-ink);transform-origin:left;transition:transform .3s ease}
 @keyframes stage-spin{to{transform:rotate(1turn)}}
-.stage__light{position:absolute;z-index:4;top:72px;right:16px}
-.canvas.has-right .stage__light{right:calc(var(--panel-r) + 32px)}
+.stage__tools{position:absolute;z-index:4;top:72px;right:16px;display:flex;align-items:center;gap:8px}
+.canvas.has-right .stage__tools{right:calc(var(--panel-r) + 32px)}
 
 /* Shared form and status components (also used by the platform console), and 企业设置 · 模型 (ADR-0018). */
 @keyframes pulse{50%{opacity:.35}}

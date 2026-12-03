@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FinishSchemeView, LeadView } from '../../../../packages/contracts/src/finish-requests';
 import type { SchemeVersionView } from '../../../../packages/contracts/src/agent-schemes';
+import type { CameraShot } from '../../../../packages/contracts/src/renders';
 import type { TaskEvent, TaskView } from '../../../../packages/contracts/src/tasks';
 import type { ConversationSummary, LeadConversationView } from '../../../../packages/finish-requests/src/conversation';
 import { ClientError, get, operationId, post } from '../client/client-api';
@@ -21,7 +22,7 @@ import { ReplyText } from './reply-text';
 // ---------- 工作方案与版本（K06-4） ----------
 /** K06-9: a still (default or any storey's) is still being made. */
 export const pending = (still: { status: string } | null | undefined) => !!still && ['queued', 'running', 'retry_wait'].includes(still.status);
-const rendering = (v: SchemeVersionView) => pending(v.render) || v.roomRenders.some(pending);
+const rendering = (v: SchemeVersionView) => pending(v.render) || pending(v.nextCover);
 export const conversationKey = (leadId: string) => ['lead-conversation', leadId];
 /** The lead's open conversation: its turns, its working scheme's versions and the latest adoption. Polls while a version renders. */
 export function useConversation(lead: LeadView, enabled = true) {
@@ -35,7 +36,7 @@ export type Shown = FinishSchemeView & { version?: SchemeVersionView };
 export const asScheme = (v: SchemeVersionView): Shown => ({ id: v.id, ordinal: 0, name: v.name, summary: v.summary, revision: 1, adoptable: true,
   issues: v.issues.filter(i => i.severity === 'hint').map(i => ({ code: i.code, objectId: i.objectId ?? '', message: i.message })),
   surfaceDesign: { ...v.surfaceDesign, stones: v.surfaceDesign.stones.map(stone => ({ ...stone, name: stone.name.replace(/（示意）$/, '') })) },
-  render: v.render, roomRenders: v.roomRenders, softStyle: v.softStyle, softChoices: v.softChoices, pendingReview: false, version: v });
+  render: v.render, nextCover: v.nextCover, softStyle: v.softStyle, softChoices: v.softChoices, pendingReview: false, version: v });
 /** 「v2」for versions, 「方案 D」's letter for schemes. */
 export const labelOf = (s: Shown) => s.version ? `v${s.version.n}` : String.fromCharCode(64 + s.ordinal);
 export const letterOf = (lead: LeadView, schemeId: string | undefined) => { const s = lead.schemes.find(x => x.id === schemeId); return s ? String.fromCharCode(64 + s.ordinal) : '?'; };
@@ -50,6 +51,17 @@ export function useSchemeActions(lead: LeadView) {
     publish: useMutation({ mutationFn: (schemeId: string) => post<{ lead: LeadView }>(`${base}/schemes/${schemeId}/publish`, { operationId: operationId() }).then(r => r.lead),
       onSuccess: next => { replace(next); settle(); } }),
   };
+}
+
+/** K06-9: frame the cover of a lead scheme or a version from the 3D camera; the still renders in the background. */
+export function useCover(lead: LeadView) {
+  const { workspace } = useWorkbench(), queries = useQueryClient();
+  return useMutation({ mutationFn: (input: { target: { kind: 'scheme' | 'version'; id: string }; shot: CameraShot }) =>
+    post<{ lead: LeadView }>(`/api/workspaces/${workspace.id}/leads/${lead.id}/cover`, { operationId: operationId(), ...input }).then(r => r.lead),
+  onSuccess: next => {
+    queries.setQueryData<LeadView[]>(['leads', workspace.id], list => list?.map(item => item.id === next.id ? next : item));
+    void queries.invalidateQueries({ queryKey: conversationKey(lead.id) });
+  } });
 }
 
 // ---------- 对话 ----------
@@ -238,7 +250,7 @@ export function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, 
     {model && <small className="msg__by">{model}</small>}
     <RunBlock steps={steps} running={running} phase={phase} stopped={stopped} version={version?.n ?? null}
       elapsedMs={running ? null : Date.parse(task.updatedAt) - Date.parse(task.createdAt)}
-      stills={version?.roomRenders} onFocus={step => onFocus(step, version?.n ?? null)}/>
+      cover={version?.render} onFocus={step => onFocus(step, version?.n ?? null)}/>
     {line.text && <ReplyText className="msg__text" text={line.text}/>}
     {phase && !steps.length && !running && <ol className="steps"><li className="now">{phase}</li></ol>}
     {conflicts.length > 0 && <ul className="issues">{conflicts.slice(0, 5).map((issue, i) => <li key={i}>{issue.message}</li>)}</ul>}

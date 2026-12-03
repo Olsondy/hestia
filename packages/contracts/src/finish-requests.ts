@@ -25,7 +25,6 @@ export type FinishRequestStatus = 'awaiting_drawing' | 'converting' | 'conversio
 export type StillView = Pick<RenderView, 'id' | 'status' | 'width' | 'height' | 'error' | 'label' | 'updatedAt'> & {
   imageHref: string | null; previewHref: string | null; trace: Pick<RenderView, 'snapshotHash' | 'assetVersion' | 'rendererVersion'> | null;
 };
-export type RoomStillView = StillView & { levelId: string; roomId: string; name: string };
 export type FinishSchemeView = {
   id: string; ordinal: number; name: string; summary: string; revision: number; adoptable: boolean;
   issues: { code: string; objectId: string; message: string }[];
@@ -35,8 +34,8 @@ export type FinishSchemeView = {
    * `trace` (snapshot, asset and renderer versions) is for enterprise members only, null for customers.
    */
   render: StillView | null;
-  /** K06-9 (members only): one still per tiled room, in storey order; empty for schemes made before per-room stills. */
-  roomRenders?: RoomStillView[];
+  /** K06-9 (members only): a cover still asked for from a framed 3D camera, while it renders or after it failed; it replaces `render` once done. */
+  nextCover?: Pick<StillView, 'id' | 'status' | 'error'> | null;
   /** K02: the revision's soft style and the styles the customer may switch to (empty for schemes made before soft styles). */
   softStyle: SoftStyleSummary | null;
   softChoices: SoftStyleSummary[];

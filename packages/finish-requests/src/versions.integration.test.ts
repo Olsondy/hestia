@@ -21,10 +21,14 @@ import type { VersionBaseInput } from '../../contracts/src/agent-schemes';
 import { createMemberRequest, lockedRequest, view } from './service';
 import { publishScheme } from './agent';
 import { listLeadConversations, readLeadConversation, readLeadConversationById, startLeadConversation } from './conversation';
-import { adoptSchemeVersion, readVersionScene } from './versions';
-import { enqueueSchemeRenders } from '../../renders/src/service';
-import { spatialStateSchema } from '../../contracts/src/project';
-import { demoVillaDesign } from '../../finishes/src/demo-villa';
+import { adoptSchemeVersion, readVersionScene, setCover } from './versions';
+import { runRender } from '../../renders/src/runner';
+import { LocalPrivateFileStore } from '../../files/src/storage';
+import type { CameraShot } from '../../contracts/src/renders';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import sharp from 'sharp';
 
 // K06-4 (ADR-0021, with K03's ADR-0019 checks): the working scheme of a lead conversation, saved as versions, and
 // adoption as the only confirmation. Real PostgreSQL, the real task runner and a scripted local fake Chat Completions
@@ -54,10 +58,14 @@ async function turn(script: ScriptStep[], base?: VersionBaseInput, message = '�
 const replyOf = async (taskId: string) => (await pool.query(`SELECT conversation->'response'->>'reply' AS reply FROM design_tasks WHERE id=$1`, [taskId])).rows[0].reply as string;
 const conversation = async () => (await readLeadConversation(member, workspaceId, lead.id))!;
 const customerSchemes = () => transaction(async client => (await view(client, await lockedRequest(client, lead.id), 'customer')).schemes.map(s => s.id));
+const customerViews = () => transaction(async client => (await view(client, await lockedRequest(client, lead.id), 'customer')).schemes);
+let store: LocalPrivateFileStore, directory = '', png: Buffer;
 const adopt = (versionId: string, operationId = randomUUID()) => adoptSchemeVersion(member, workspaceId, lead.id, versionId, { operationId });
 
 before(async () => {
   process.env.HESTIA_SECRET_KEY ||= randomBytes(32).toString('base64');
+  directory = await mkdtemp(path.join(os.tmpdir(), 'hestia-k069-')); store = new LocalPrivateFileStore(directory);
+  png = await sharp({ create: { width: 64, height: 40, channels: 4, background: '#b2bca0' } }).png().toBuffer();
   producer = await initializeQueue(schema);
   await initializeRenderQueue();
   fake = await scriptedModel();
@@ -79,6 +87,7 @@ before(async () => {
 after(async () => {
   if (saved === undefined) delete process.env.HESTIA_SECRET_KEY; else process.env.HESTIA_SECRET_KEY = saved;
   await fake.close();
+  await rm(directory, { recursive: true, force: true });
   try {
     await deleteWorkspace(slug, slug);
     await pool.query('DELETE FROM models WHERE service_id=$1', [serviceId]); await pool.query('DELETE FROM model_services WHERE id=$1', [serviceId]);
@@ -102,11 +111,9 @@ test('a turn that changes the scheme makes v1 with a queued render; the space an
   const [v1] = (await conversation()).versions;
   assert.deepEqual([v1.n, v1.base, v1.stale, v1.render?.status, v1.softStyle?.id], [1, null, false, 'queued', demoSoftStyles[0].id]);
   assert.deepEqual(v1.diff.finishes.map(f => [f.finishId, f.before]).sort(), [['finish-f1-living-floor', null], ['finish-f1-tv-wall', null]]);
-  const { rows: [render] } = await pool.query("SELECT source->>'kind' AS kind, source->>'roomId' AS room, output FROM project_renders WHERE id=$1", [v1.render!.id]);
-  assert.deepEqual([render.kind, render.room, render.output], ['scheme-candidate', 'demo-villa-f1-room-2', { quality: 'ultra', width: 2560, format: 'webp' }],
-    'K06-9: a per-room still with its output settings recorded');
-  assert.deepEqual(v1.roomRenders.map(r => [r.roomId, r.name, r.id]), [['demo-villa-f1-room-2', '餐厅 · 客厅', v1.render!.id]],
-    'the living floor and the TV wall are both in the living room: one still, the default');
+  const { rows: [render] } = await pool.query("SELECT source->>'kind' AS kind, source->'shot' AS shot, output FROM project_renders WHERE id=$1", [v1.render!.id]);
+  assert.deepEqual([render.kind, render.shot, render.output], ['scheme-candidate', null, { quality: 'ultra', width: 2560, format: 'webp' }],
+    'K06-9: one still from the default shot, its output settings recorded');
   assert.deepEqual([await revision(), (await customerSchemes()).length], [before, schemesBefore]);
   assert.ok((await readVersionScene(member, workspaceId, lead.id, v1.id)).rooms.length > 0);
   await assert.rejects(readVersionScene(outsider, workspaceId, lead.id, v1.id), { code: 'NOT_FOUND' });
@@ -152,11 +159,6 @@ test('adopting: the first makes a pending scheme, again while pending updates it
   assert.deepEqual((await conversation()).adopted, { n: 2, schemeId: pending.id });
   const updated = (await adopt(v3.id)).schemes.find(s => s.id === pending.id)!;
   assert.deepEqual([updated.revision, updated.pendingReview, (await conversation()).adopted?.n], [2, true, 3]);
-  // K06-9: the adopted scheme gets its own stills, the same rooms as the version's.
-  assert.deepEqual(updated.roomRenders?.map(r => r.roomId), v3.roomRenders.map(r => r.roomId));
-  assert.ok(updated.roomRenders!.every(r => !v3.roomRenders.some(v => v.id === r.id)) && updated.render?.id === updated.roomRenders![0].id);
-  const shown = await transaction(async client => (await view(client, await lockedRequest(client, lead.id), 'customer')).schemes);
-  assert.ok(shown.every(s => !('roomRenders' in s)), 'customers get the default still only');
   await publishScheme(member, workspaceId, lead.id, pending.id, { operationId: randomUUID() });
   assert.ok((await schemes()).includes(pending.id));
   const after = await adopt(v1.id), added = after.schemes.find(s => s.pendingReview)!;
@@ -165,23 +167,33 @@ test('adopting: the first makes a pending scheme, again while pending updates it
   assert.deepEqual((await conversation()).adopted, { n: 1, schemeId: added.id });
 });
 
-test('K06-9: a scheme tiled in four rooms on three storeys queues four stills, the default first and the others behind it', async () => {
-  const { rows: [{ snapshot }] } = await pool.query('SELECT snapshot FROM projects WHERE id=$1', [lead.projectId]);
-  const state = spatialStateSchema.parse(snapshot), sample = demoVillaDesign().tilings[0];
-  const extra = [{ id: 'k069-f2', roomId: 'demo-villa-f2-room-6' }, { id: 'k069-f3', roomId: 'demo-villa-f3-room-1' }];
-  const tiled = spatialStateSchema.parse({ ...state, fixedFacts: { ...state.fixedFacts, finishes: [...state.fixedFacts.finishes ?? [], ...extra.map(e => ({ ...e, kind: 'floor', name: e.id }))] },
-    surfaceDesign: { ...demoVillaDesign(), tilings: [...demoVillaDesign().tilings, ...extra.map(e => ({ ...sample, finishId: e.id }))] } });
-  const schemeId = randomUUID(), projectRevision = await revision();
-  const queued = await transaction(client => enqueueSchemeRenders(client, { projectId: lead.projectId, actorId: member.userId, projectRevision, state: tiled, scheme: { schemeId, revision: 1 }, label: '方案 K' }));
-  assert.deepEqual(queued.roomRenders.map(r => r.name), ['餐厅 · 客厅', '楼梯 · 过厅', '主卧', '茶室'], 'every tiled room, storey order');
-  assert.equal(queued.renderId, queued.roomRenders[0].renderId, 'the default still is the largest tiled floor');
-  const { rows } = await pool.query(`SELECT r.source->>'roomId' AS room, r.label, j.priority FROM project_renders r JOIN hestia_renders.job j ON j.id = r.id
-    WHERE r.source->>'schemeId' = $1`, [schemeId]);
-  const by = new Map(rows.map(r => [r.room, r]));
-  assert.ok(by.get('demo-villa-f2-room-6').label.startsWith('方案 K · 主卧') && by.get('demo-villa-f3-room-1').label.startsWith('方案 K · 茶室'));
-  const priority = (room: string) => by.get(room).priority as number;
-  assert.ok(priority('demo-villa-f1-room-2') > priority('demo-villa-f2-room-6') && priority('demo-villa-f2-room-6') > priority('demo-villa-f3-room-1')
-    && priority('demo-villa-f3-room-1') > priority('demo-villa-f1-room-3'), 'the default, then the main room of each other storey, then the rest');
+test('K06-9: a member frames the cover in 3D; the new still replaces the old once done and carries into adoption', async () => {
+  const shot: CameraShot = { view: { mode: 'level', levelId: 'demo-villa-level-1' }, position: [2, 1.5, 3], target: [0, 1.2, 0], fov: 50, aspect: 1.8,
+    presentation: 'interior', lighting: 'day' };
+  const cover = (kind: 'scheme' | 'version', id: string, value = shot) => setCover(member, workspaceId, lead.id, { operationId: randomUUID(), target: { kind, id }, shot: value });
+  // v1: its adoption into the pending scheme stays the latest, as the history test below expects.
+  const { versions } = await conversation(), v1 = versions[0], before = v1.render!.id;
+  await cover('version', v1.id);
+  let now = (await conversation()).versions[0];
+  assert.deepEqual([now.render?.id, now.nextCover?.status], [before, 'queued'], 'the old still stays until the new one is done');
+  const { rows: [queued] } = await pool.query("SELECT source->'shot' AS shot, (SELECT snapshot FROM project_renders WHERE id=$2) = snapshot AS same FROM project_renders WHERE id=$1",
+    [now.nextCover!.id, before]);
+  assert.deepEqual([queued.shot, queued.same], [shot, true], 'the same frozen scene from the framed camera');
+  await runRender(now.nextCover!.id, { store, render: async (...args) => { assert.deepEqual(args[4]?.shot, shot); return png; } });
+  now = (await conversation()).versions[0];
+  assert.equal(now.nextCover, null); assert.notEqual(now.render?.id, before, 'the framed still is the cover once done');
+  // Adopting the version renders the lead scheme from the same camera and keeps it for later revisions.
+  const adopted = (await adopt(v1.id)).schemes.find(s => s.pendingReview)!;
+  const { rows: [scheme] } = await pool.query("SELECT s.cover_shot, r.source->'shot' AS shot FROM finish_schemes s JOIN project_renders r ON r.id = s.render_id WHERE s.id=$1", [adopted.id]);
+  assert.deepEqual([scheme.cover_shot, scheme.shot], [shot, shot]);
+  // Customers keep the published scheme's still until its new cover is done.
+  const published = (await customerViews()).find(s => !s.pendingReview)!, old = published.render!.id;
+  await cover('scheme', published.id, { ...shot, lighting: 'night' });
+  assert.equal((await customerViews()).find(s => s.id === published.id)!.render!.id, old);
+  const { rows: [{ next }] } = await pool.query('SELECT next_render_id AS next FROM finish_schemes WHERE id=$1', [published.id]);
+  await runRender(next, { store, render: async () => png });
+  assert.equal((await customerViews()).find(s => s.id === published.id)!.render!.id, next);
+  await assert.rejects(setCover(outsider, workspaceId, lead.id, { operationId: randomUUID(), target: { kind: 'scheme', id: published.id }, shot }), { code: 'NOT_FOUND' });
 });
 
 test('adoption is refused after the space changed, for an archived conversation, and for outsiders', async () => {

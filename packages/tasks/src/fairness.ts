@@ -9,7 +9,7 @@ import { validatedQueueSchema } from './queue';
 // - Group concurrency: with several slots, one workspace holds at most `perGroup` of them at a time.
 
 export type JobWorkspace = { id: string; slug: string | null };
-export const PRIORITY_FLOOR = -1000;
+const PRIORITY_FLOOR = -1000;
 
 /** Workspace owning a project, read on the caller's transaction (the job row and its source commit together). */
 export async function projectWorkspace(client: PoolClient, projectId: string): Promise<JobWorkspace> {

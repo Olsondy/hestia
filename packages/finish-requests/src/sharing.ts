@@ -11,6 +11,7 @@ import { bindingApplications, bindingEvents, finishRequestOperations, finishRequ
 import { actorOf, type Principal } from '../../workspaces/src/access';
 import { keyedHash, normalizePhone, requestSource } from '../../identity/src/phone';
 import { readRenderImage, type StillSize } from '../../renders/src/service';
+import { shownRenderId } from './stills';
 import { customer, customerVisible, listLeads, lockedRequest, memberOf, renderScene, view, type RequestRow } from './service';
 
 // D08 + ADR-0012: a share code grants preview only. Binding a request to its one primary customer needs a verified phone
@@ -212,10 +213,11 @@ export async function shareImage(code: string, schemeId: string, source = shareS
   const { row, renderId } = await transaction(async (client, tx) => {
     const { row } = await liveShare(client, tx, shareId, { viewerId });
     await inScope(tx, row.workspace_id, scope);
-    const [scheme] = await tx.select({ renderId: finishSchemes.renderId }).from(finishSchemes)
+    const [scheme] = await tx.select({ renderId: finishSchemes.renderId, nextRenderId: finishSchemes.nextRenderId }).from(finishSchemes)
       .where(and(eq(finishSchemes.id, idSchema.parse(schemeId)), eq(finishSchemes.requestId, row.id), customerVisible));
-    if (!scheme?.renderId) throw new DomainError('NOT_FOUND', '方案不存在。', 404);
-    return { row, renderId: scheme.renderId };
+    const shown = await shownRenderId(client, row.project_id, scheme?.renderId ?? null, scheme?.nextRenderId ?? null);
+    if (!shown) throw new DomainError('NOT_FOUND', '方案不存在。', 404);
+    return { row, renderId: shown };
   });
   return readRenderImage(row.project_id, renderId, undefined, size);
 }

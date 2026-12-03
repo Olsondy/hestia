@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { idSchema } from './project';
 import { tilePatternSchema, type SurfaceDesign } from './finishes';
-import type { FinishSchemeView, RoomStillView, SoftStyleSummary } from './finish-requests';
+import { cameraShotSchema } from './renders';
+import type { FinishSchemeView, SoftStyleSummary } from './finish-requests';
 
 // K03 (ADR-0019): the enterprise Agent proposes a whole scheme (tiling + soft style) for a lead's space. The model names
 // catalog entries only by id; the application resolves active versions, embeds them, checks and stores a candidate.
@@ -43,7 +44,9 @@ export type SchemeVersionView = {
   id: string; conversationId: string; taskId: string; n: number; base: VersionBase | null; baseRevision: number; stale: boolean;
   name: string; summary: string; surfaceDesign: SurfaceDesign; issues: SchemeCandidateIssue[];
   softStyle: SoftStyleSummary | null; softChoices: SoftStyleSummary[]; diff: SchemeDiff;
-  render: FinishSchemeView['render']; roomRenders: RoomStillView[]; adoptedSchemeId: string | null; createdAt: string;
+  render: FinishSchemeView['render']; nextCover: FinishSchemeView['nextCover']; adoptedSchemeId: string | null; createdAt: string;
 };
 export const adoptSchemeVersionSchema = z.object({ operationId: idSchema }).strict();
+/** K06-9: a member frames the cover of a lead scheme or a working scheme version in 3D. */
+export const setCoverSchema = z.object({ operationId: idSchema, target: z.object({ kind: z.enum(['scheme', 'version']), id: idSchema }).strict(), shot: cameraShotSchema }).strict();
 export const publishSchemeSchema = z.object({ operationId: idSchema }).strict();

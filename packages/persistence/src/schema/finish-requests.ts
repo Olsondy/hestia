@@ -69,8 +69,10 @@ export const finishSchemes = pgTable("finish_schemes", {
 	surfaceDesign: jsonb("surface_design").notNull(),
 	report: jsonb().notNull(),
 	renderId: uuid("render_id"),
-	/** K06-9: one still per tiled room, `[{ levelId, roomId, name, renderId }]` in storey order; `renderId` stays the default still. */
-	roomRenders: jsonb("room_renders").default([]).notNull(),
+	/** K06-9: the camera a member framed in 3D for the cover still (`CameraShot`); later revisions and versions keep it. */
+	coverShot: jsonb("cover_shot"),
+	/** K06-9: a cover still asked for and not yet shown: it replaces `renderId` once completed (members see it while it renders). */
+	nextRenderId: uuid("next_render_id"),
 	/** Current soft style (K02) and the 2–3 styles the customer may switch between, as `{ styleId, styleVersion }`. */
 	softStyle: jsonb("soft_style"),
 	softChoices: jsonb("soft_choices").default([]).notNull(),
@@ -84,6 +86,7 @@ export const finishSchemes = pgTable("finish_schemes", {
 			foreignColumns: [projectRenders.id],
 			name: "finish_schemes_render_id_fkey"
 		}).onDelete("set null"),
+	foreignKey({ columns: [table.nextRenderId], foreignColumns: [projectRenders.id], name: "finish_schemes_next_render_id_fkey" }).onDelete("set null"),
 	foreignKey({
 			columns: [table.requestId],
 			foreignColumns: [finishRequests.id],
@@ -248,8 +251,6 @@ export const finishSchemeRevisions = pgTable("finish_scheme_revisions", {
 	surfaceDesign: jsonb("surface_design").notNull(),
 	report: jsonb().notNull(),
 	renderId: uuid("render_id"),
-	/** K06-9: one still per tiled room, `[{ levelId, roomId, name, renderId }]` in storey order; `renderId` stays the default still. */
-	roomRenders: jsonb("room_renders").default([]).notNull(),
 	/** Soft style of this revision (K02), `{ styleId, styleVersion }`; null for schemes made before soft styles. */
 	softStyle: jsonb("soft_style"),
 	change: jsonb(),
@@ -297,8 +298,10 @@ export const schemeVersions = pgTable("scheme_versions", {
 	/** Finishes and soft style that differ from the base. */
 	diff: jsonb().notNull(),
 	renderId: uuid("render_id"),
-	/** K06-9: one still per tiled room, `[{ levelId, roomId, name, renderId }]` in storey order; `renderId` stays the default still. */
-	roomRenders: jsonb("room_renders").default([]).notNull(),
+	/** K06-9: the camera a member framed in 3D for the cover still (`CameraShot`); later revisions and versions keep it. */
+	coverShot: jsonb("cover_shot"),
+	/** K06-9: a cover still asked for and not yet shown: it replaces `renderId` once completed (members see it while it renders). */
+	nextRenderId: uuid("next_render_id"),
 	adoptedSchemeId: uuid("adopted_scheme_id"),
 	adoptedBy: text("adopted_by"),
 	adoptedAt: timestamp("adopted_at", { withTimezone: true, mode: 'date' }),
@@ -310,6 +313,7 @@ export const schemeVersions = pgTable("scheme_versions", {
 	foreignKey({ columns: [table.projectId], foreignColumns: [projects.id], name: "scheme_versions_project_id_fkey" }).onDelete("cascade"),
 	foreignKey({ columns: [table.taskId], foreignColumns: [designTasks.id], name: "scheme_versions_task_id_fkey" }).onDelete("cascade"),
 	foreignKey({ columns: [table.renderId], foreignColumns: [projectRenders.id], name: "scheme_versions_render_id_fkey" }).onDelete("set null"),
+	foreignKey({ columns: [table.nextRenderId], foreignColumns: [projectRenders.id], name: "scheme_versions_next_render_id_fkey" }).onDelete("set null"),
 	foreignKey({ columns: [table.adoptedSchemeId], foreignColumns: [finishSchemes.id], name: "scheme_versions_adopted_scheme_id_fkey" }).onDelete("set null"),
 	unique("scheme_versions_conversation_n_key").on(table.conversationId, table.n),
 	unique("scheme_versions_task_key").on(table.taskId),

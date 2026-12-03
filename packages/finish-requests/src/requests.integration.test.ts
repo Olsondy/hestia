@@ -108,8 +108,7 @@ test('a customer submits the demo villa with stones and sees three published sch
   assert.ok(request.schemes.every((scheme: { adoptable: boolean; render: { status: string } }) => scheme.adoptable && scheme.render.status === 'queued'));
   assert.equal((await call(requestsRoute.POST, { entry: slug }, { cookie, json: payload })).body.request.id, request.id, 'retry returns the same request');
   // Closing the page does not matter: renders are durable jobs; reopening shows images once rendered.
-  // K06-9: three schemes, each with a still for the two tiled rooms (living/dining and the stair hall).
-  assert.equal(await renderAll(request.projectId), 6);
+  assert.equal(await renderAll(request.projectId), 3);
   const reopened = (await call(requestRoute.GET, { entry: slug, requestId: request.id }, { cookie })).body.request;
   const scheme = reopened.schemes[0];
   assert.equal(scheme.render.status, 'completed'); assert.match(scheme.render.imageHref, /\/image$/);

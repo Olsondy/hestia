@@ -5,7 +5,7 @@ import { and, asc, desc, eq, isNotNull, sql } from 'drizzle-orm';
 import { DomainError, idSchema, spatialStateSchema, type SpatialState } from '../../contracts/src/project';
 import type { StoneSpec, SurfaceDesign, Tiling } from '../../contracts/src/finishes';
 import type { SoftStyle, SoftStyleReference } from '../../contracts/src/soft-styles';
-import { adoptSchemeVersionSchema, type SchemeCandidateIssue, type SchemeDecision, type SchemeDiff, type SchemeVersionView, type VersionBase } from '../../contracts/src/agent-schemes';
+import { adoptSchemeVersionSchema, setCoverSchema, type SchemeCandidateIssue, type SchemeDecision, type SchemeDiff, type SchemeVersionView, type VersionBase } from '../../contracts/src/agent-schemes';
 import type { LeadView } from '../../contracts/src/finish-requests';
 import type { SceneSnapshot } from '../../contracts/src/scene';
 import { orm, transaction } from '../../persistence/src/client';
@@ -15,8 +15,9 @@ import { workspaceStones } from '../../finishes/src/catalog';
 import { inspectSurfaceDesign } from '../../finishes/src/plan';
 import { softStyleCatalog, workspaceSoftStyles } from '../../soft-styles/src/catalog';
 import { styledState } from '../../soft-styles/src/state';
-import { enqueueSchemeRenders, renderStatuses, type RoomRender } from '../../renders/src/service';
-import { roomStills, stillView } from './stills';
+import { enqueueSchemeRender, enqueueShotRender, renderStatuses } from '../../renders/src/service';
+import { coverIds, coverOf, shownRenderId, stillView } from './stills';
+import type { CameraShot } from '../../contracts/src/renders';
 import { lookupOf, resolveScheme } from './scheme-check';
 import { MAX_SCHEMES, memberRequest, once, sha } from './agent';
 import { listLeads, requestColumns, type RequestRow } from './service';
@@ -84,7 +85,7 @@ export function basePrompt(base: BaseDesign | null, facts: SpatialState['fixedFa
     softStyle: base.softStyle ? styles.find(style => style.id === base.softStyle!.styleId)?.name ?? base.softStyle.styleId : null };
 }
 
-export type VersionResult = { status: 'version'; id: string; n: number; diff: SchemeDiff; issues: SchemeCandidateIssue[]; rooms: string[] }
+export type VersionResult = { status: 'version'; id: string; n: number; diff: SchemeDiff; issues: SchemeCandidateIssue[] }
   | { status: 'rejected'; message: string; issues: SchemeCandidateIssue[] } | { status: 'same'; label: string };
 
 /**
@@ -95,8 +96,7 @@ export async function saveVersionInTransaction(client: PoolClient, input: { conv
   base: VersionBase | null; baseDesign: BaseDesign | null; baseRevision: number; decision: SchemeDecision; renderQueue?: PgBoss }): Promise<VersionResult> {
   const tx = orm(client);
   const [existing] = await tx.select().from(schemeVersions).where(eq(schemeVersions.taskId, input.taskId));
-  if (existing) return { status: 'version', id: existing.id, n: existing.n, diff: existing.diff as SchemeDiff, issues: (existing.report as { issues: SchemeCandidateIssue[] }).issues,
-    rooms: (existing.roomRenders as RoomRender[]).map(room => room.name) };
+  if (existing) return { status: 'version', id: existing.id, n: existing.n, diff: existing.diff as SchemeDiff, issues: (existing.report as { issues: SchemeCandidateIssue[] }).issues };
   const [row] = await tx.select(requestColumns).from(finishRequests).where(eq(finishRequests.projectId, input.projectId)) as RequestRow[];
   const [project] = await tx.select({ revision: projects.revision, snapshot: projects.snapshot }).from(projects).where(eq(projects.id, input.projectId));
   if (!row || project.revision !== input.baseRevision) throw new DomainError('REVISION_CONFLICT', '项目已有新修订，本轮结果未保存；请重新发起。', 409);
@@ -114,15 +114,17 @@ export async function saveVersionInTransaction(client: PoolClient, input: { conv
     return { status: 'same', label: `v${latest.n}` };
   if (!latest && input.baseDesign && normalized(input.baseDesign.design, input.baseDesign.softStyle, input.baseDesign.softChoices) === next)
     return { status: 'same', label: input.baseDesign.label };
+  // K06-9: a cover camera framed on the latest version carries to the next one.
+  const shot = (latest?.coverShot as CameraShot | null) ?? null;
   const id = randomUUID(), n = (latest?.n ?? 0) + 1, diff = diffOf(state.fixedFacts, styles, input.baseDesign, { design: resolved.design, softStyle });
   await tx.insert(schemeVersions).values({ id, conversationId: input.conversationId, requestId: row.id, projectId: input.projectId, taskId: input.taskId, n,
     base: input.base, baseRevision: project.revision, name: input.decision.name, summary: input.decision.summary, surfaceDesign: resolved.design,
-    report: { adoptable: true, issues: resolved.issues }, softStyle, softChoices: resolved.choices, diff, createdBy: input.actorId });
-  const { renderId, roomRenders } = await enqueueSchemeRenders(client, { projectId: input.projectId, actorId: input.actorId, projectRevision: project.revision, kind: 'scheme-candidate',
+    report: { adoptable: true, issues: resolved.issues }, softStyle, softChoices: resolved.choices, diff, coverShot: shot, createdBy: input.actorId });
+  const renderId = await enqueueSchemeRender(client, { projectId: input.projectId, actorId: input.actorId, projectRevision: project.revision, kind: 'scheme-candidate', shot,
     state: spatialStateSchema.parse(styledState({ ...state, surfaceDesign: resolved.design }, resolved.style)), scheme: { schemeId: id, revision: 1 },
     label: `工作方案 v${n} ${input.decision.name} · ${resolved.style.name}` }, input.renderQueue);
-  await tx.update(schemeVersions).set({ renderId, roomRenders }).where(eq(schemeVersions.id, id));
-  return { status: 'version', id, n, diff, issues: resolved.issues, rooms: roomRenders.map(room => room.name) };
+  await tx.update(schemeVersions).set({ renderId }).where(eq(schemeVersions.id, id));
+  return { status: 'version', id, n, diff, issues: resolved.issues };
 }
 
 /** The versions of a conversation, oldest first, with their renders and soft styles. */
@@ -131,19 +133,19 @@ export async function versionViews(client: PoolClient, row: RequestRow, conversa
   const rows = await tx.select().from(schemeVersions).where(eq(schemeVersions.conversationId, conversationId)).orderBy(asc(schemeVersions.n));
   if (!rows.length) return [];
   const [project] = await tx.select({ revision: projects.revision }).from(projects).where(eq(projects.id, row.project_id));
-  const renders = await renderStatuses(row.project_id, rows.flatMap(v => [...v.renderId ? [v.renderId] : [], ...(v.roomRenders as RoomRender[]).map(f => f.renderId)]), client);
+  const renders = await renderStatuses(row.project_id, rows.flatMap(v => coverIds(v.renderId, v.nextRenderId)), client);
   const catalog = await softStyleCatalog(client, row.workspace_id);
   const summary = (ref: SoftStyleReference | null) => {
     const style = ref && catalog.find(e => e.style.id === ref.styleId && e.style.version === ref.styleVersion)?.style;
     return style ? { id: style.id, version: style.version, name: style.name, line: style.line, palette: style.palette } : null;
   };
   return rows.map(v => {
-    const render = v.renderId ? renders.get(v.renderId) : undefined;
+    const { shown: render, next } = coverOf(v.renderId, v.nextRenderId, renders);
     return { id: v.id, conversationId: v.conversationId, taskId: v.taskId, n: v.n, base: v.base as VersionBase | null, baseRevision: v.baseRevision, stale: v.baseRevision !== project.revision,
       name: v.name, summary: v.summary, surfaceDesign: v.surfaceDesign as SurfaceDesign, issues: (v.report as { issues: SchemeCandidateIssue[] }).issues,
       softStyle: summary(v.softStyle as SoftStyleReference), softChoices: (v.softChoices as SoftStyleReference[]).map(summary).filter((x): x is NonNullable<typeof x> => !!x),
       diff: v.diff as SchemeDiff, adoptedSchemeId: v.adoptedSchemeId, createdAt: v.createdAt.toISOString(),
-      render: render ? stillView(render) : null, roomRenders: roomStills(v.roomRenders as RoomRender[], renders) };
+      render: render ? stillView(render) : null, nextCover: next ? { id: next.id, status: next.status, error: next.error } : null };
   });
 }
 
@@ -181,28 +183,57 @@ export async function adoptSchemeVersion(principal: Principal, workspaceId: stri
       const [target] = adopted ? await tx.select({ id: finishSchemes.id, revision: finishSchemes.revision, pending: finishSchemes.pendingReview, ordinal: finishSchemes.ordinal })
         .from(finishSchemes).where(eq(finishSchemes.id, adopted.schemeId)).for('update') : [];
       // K06-9: the lead scheme gets its own stills per storey, the same storeys as the version's.
-      const render = (schemeId: string, revision: number, label: string) => enqueueSchemeRenders(client, { projectId: row.project_id, actorId: userId, projectRevision: project.revision,
+      const shot = (version.coverShot as CameraShot | null) ?? null;
+      const render = (schemeId: string, revision: number, label: string) => enqueueSchemeRender(client, { shot, projectId: row.project_id, actorId: userId, projectRevision: project.revision,
         state: spatialStateSchema.parse(styledState({ ...state, surfaceDesign: design }, style)), scheme: { schemeId, revision }, label: `${label} · ${style.name}` }, deps.renderQueue);
       const change = { agentVersion: { conversationId: version.conversationId, n: version.n, versionId: version.id } };
       let schemeId: string;
       if (target?.pending) {
         schemeId = target.id;
-        const revision = target.revision + 1, { renderId, roomRenders } = await render(schemeId, revision, `方案 ${String.fromCharCode(64 + target.ordinal)} ${version.name}`);
+        const revision = target.revision + 1, renderId = await render(schemeId, revision, `方案 ${String.fromCharCode(64 + target.ordinal)} ${version.name}`);
         await tx.update(finishSchemes).set({ name: version.name, summary: version.summary, surfaceDesign: design, report, softStyle: ref, softChoices: version.softChoices,
-          revision, renderId, roomRenders, updatedAt: sql`now()` }).where(eq(finishSchemes.id, schemeId));
-        await tx.insert(finishSchemeRevisions).values({ schemeId, revision, surfaceDesign: design, report, renderId, roomRenders, softStyle: ref, change, createdBy: userId });
+          revision, renderId, nextRenderId: null, coverShot: shot, updatedAt: sql`now()` }).where(eq(finishSchemes.id, schemeId));
+        await tx.insert(finishSchemeRevisions).values({ schemeId, revision, surfaceDesign: design, report, renderId, softStyle: ref, change, createdBy: userId });
       } else {
         const [{ last }] = await tx.select({ last: sql<number>`coalesce(max(${finishSchemes.ordinal}), 0)::int` }).from(finishSchemes).where(eq(finishSchemes.requestId, row.id));
         if (last >= MAX_SCHEMES) throw new DomainError('SCHEMES_FULL', `这条线索已有 ${MAX_SCHEMES} 套方案，不能再添加。`, 409);
         schemeId = randomUUID();
         await tx.insert(finishSchemes).values({ id: schemeId, requestId: row.id, ordinal: last + 1, name: version.name, summary: version.summary, surfaceDesign: design, report,
           softStyle: ref, softChoices: version.softChoices, pendingReview: true });
-        const { renderId, roomRenders } = await render(schemeId, 1, `方案 ${String.fromCharCode(64 + last + 1)} ${version.name}`);
-        await tx.update(finishSchemes).set({ renderId, roomRenders }).where(eq(finishSchemes.id, schemeId));
-        await tx.insert(finishSchemeRevisions).values({ schemeId, revision: 1, surfaceDesign: design, report, renderId, roomRenders, softStyle: ref, change, createdBy: userId });
+        const renderId = await render(schemeId, 1, `方案 ${String.fromCharCode(64 + last + 1)} ${version.name}`);
+        await tx.update(finishSchemes).set({ renderId, coverShot: shot }).where(eq(finishSchemes.id, schemeId));
+        await tx.insert(finishSchemeRevisions).values({ schemeId, revision: 1, surfaceDesign: design, report, renderId, softStyle: ref, change, createdBy: userId });
       }
       await tx.update(schemeVersions).set({ adoptedSchemeId: schemeId, adoptedBy: userId, adoptedAt: sql`clock_timestamp()` }).where(eq(schemeVersions.id, version.id));
       await tx.update(finishRequests).set({ updatedAt: sql`now()` }).where(eq(finishRequests.id, row.id));
+    });
+  });
+  return (await listLeads(principal, workspaceId)).find(lead => lead.id === requestId)!;
+}
+
+/**
+ * K06-9: a member frames the cover of a lead scheme or a working scheme version in the 3D view. The same frozen scene
+ * is rendered from that camera; it replaces the shown still once done (customers keep the current one until then), and
+ * later revisions, the next versions and an adoption keep the camera. A cover already done but not yet shown takes over first.
+ */
+export async function setCover(principal: Principal, workspaceId: string, requestId: string, input: unknown, deps: { renderQueue?: PgBoss } = {}): Promise<LeadView> {
+  const userId = actorOf(principal), value = setCoverSchema.parse(input);
+  await transaction(async (client, tx) => {
+    const row = await memberRequest(client, userId, workspaceId, requestId, true);
+    await once(client, userId, value.operationId, row.project_id, sha({ kind: 'set-cover', requestId: row.id, target: value.target, shot: value.shot }), async () => {
+      const table = value.target.kind === 'scheme' ? finishSchemes : schemeVersions;
+      const [item] = await tx.select({ renderId: table.renderId, nextRenderId: table.nextRenderId }).from(table)
+        .where(and(eq(table.id, value.target.id), eq(table.requestId, row.id))).for('update');
+      if (!item) throw new DomainError('NOT_FOUND', value.target.kind === 'scheme' ? '方案不存在。' : '方案版本不存在。', 404);
+      if (value.target.kind === 'version') {
+        const [{ archivedAt }] = await tx.select({ archivedAt: conversations.archivedAt }).from(schemeVersions)
+          .innerJoin(conversations, eq(conversations.id, schemeVersions.conversationId)).where(eq(schemeVersions.id, value.target.id));
+        if (archivedAt) throw new DomainError('VERSION_ARCHIVED', '历史对话里的版本只能回看。', 409);
+      }
+      const current = await shownRenderId(client, row.project_id, item.renderId, item.nextRenderId);
+      if (!current) throw new DomainError('OUTPUT_NOT_READY', '还没有可用的效果图场景，请稍后再试。', 409);
+      const next = await enqueueShotRender(client, { fromRenderId: current, projectId: row.project_id, actorId: userId, shot: value.shot }, deps.renderQueue);
+      await tx.update(table).set({ renderId: current, nextRenderId: next, coverShot: value.shot }).where(eq(table.id, value.target.id));
     });
   });
   return (await listLeads(principal, workspaceId)).find(lead => lead.id === requestId)!;

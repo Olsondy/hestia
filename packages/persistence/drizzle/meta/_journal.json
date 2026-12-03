@@ -169,6 +169,20 @@
       "when": 1796304825126,
       "tag": "0023_dizzy_mandroid",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796306891296,
+      "tag": "0024_eminent_stranger",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796306892502,
+      "tag": "0025_broken_mister_fear",
+      "breakpoints": true
     }
   ]
 }

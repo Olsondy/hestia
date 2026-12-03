@@ -7,6 +7,7 @@ import { sceneSnapshotSchema, type SceneSnapshot } from './snapshot';
 import { sceneViewSchema, type SceneView } from '../../contracts/src/building';
 import { z } from 'zod';
 import { qualityTiers, type QualityTier } from './quality';
+import { cameraShotSchema } from '../../contracts/src/renders';
 
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
 /**
@@ -19,6 +20,8 @@ export const renderOptionsSchema = z.object({
   width: z.union([z.literal(1280), z.literal(1920), z.literal(2560), z.literal(3840)]).default(1280),
   lighting: z.enum(['day', 'night']).default('day'),
   preset: z.string().regex(/^[\w-]{1,160}$/).optional(),
+  /** K06-9: a member-framed camera; takes the place of the preset. */
+  shot: cameraShotSchema.optional(),
 }).strict();
 export type RenderOptions = z.input<typeof renderOptionsSchema>;
 export async function sceneDocument(snapshot: SceneSnapshot, inspection = false, sceneView: SceneView = { mode: 'building' }, renderOptions: RenderOptions = {}) {
@@ -34,7 +37,8 @@ export async function sceneDocument(snapshot: SceneSnapshot, inspection = false,
       view.renderer.domElement.addEventListener('webglcontextlost', () => { document.documentElement.dataset.sceneError = 'WebGL context lost'; });
       view.load(snapshot, false, ${safeView}); document.getElementById('label').textContent = snapshot.label;
       if (options.lighting !== 'day') view.setLighting({ mode: options.lighting });
-      if (options.preset) view.applyCameraPreset(options.preset);
+      if (options.shot) view.applyShot(options.shot);
+      else if (options.preset) view.applyCameraPreset(options.preset);
       ${inspection ? `// Inspection adapter is included only in the local validation harness, never production output.
         window.sceneInspection = { view, THREE };` : ''}
       requestAnimationFrame(() => {

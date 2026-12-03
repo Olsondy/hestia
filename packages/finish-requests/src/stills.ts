@@ -1,6 +1,7 @@
-import type { RoomStillView, StillView } from '../../contracts/src/finish-requests';
+import type { PoolClient } from 'pg';
+import type { StillView } from '../../contracts/src/finish-requests';
 import type { RenderView } from '../../contracts/src/renders';
-import type { RoomRender } from '../../renders/src/service';
+import { renderStatuses } from '../../renders/src/service';
 
 /**
  * A scheme still as members or customers see it. `customerHref` (customers, share previews) replaces the project
@@ -13,6 +14,19 @@ export function stillView(render: RenderView, customerHref?: string): StillView 
     previewHref: preview ? customerHref ? `${customerHref}?size=preview` : render.previewHref : null,
     trace: customerHref ? null : { snapshotHash: render.snapshotHash, assetVersion: render.assetVersion, rendererVersion: render.rendererVersion } };
 }
-/** K06-9 (members): the per-room stills, in storey order. */
-export const roomStills = (floors: RoomRender[], renders: Map<string, RenderView>): RoomStillView[] =>
-  floors.flatMap(floor => { const render = renders.get(floor.renderId); return render ? [{ ...stillView(render), levelId: floor.levelId, roomId: floor.roomId, name: floor.name }] : []; });
+/**
+ * K06-9: the cover a scheme or version shows. A cover a member asked for (`next`) takes over once completed; until then
+ * the current still stays (customers keep seeing it) and `next` is the one still rendering or failed.
+ */
+export function coverOf(renderId: string | null, nextRenderId: string | null, renders: Map<string, RenderView>) {
+  const next = nextRenderId ? renders.get(nextRenderId) : undefined;
+  if (next?.status === 'completed') return { shown: next, next: undefined };
+  return { shown: renderId ? renders.get(renderId) : undefined, next };
+}
+/** The still to read for an image or a scene: the asked-for cover once completed, else the current one. */
+export async function shownRenderId(client: Pick<PoolClient, 'query'>, projectId: string, renderId: string | null, nextRenderId: string | null) {
+  if (!nextRenderId) return renderId;
+  return (await renderStatuses(projectId, [nextRenderId], client)).get(nextRenderId)?.status === 'completed' ? nextRenderId : renderId;
+}
+/** Render ids a view needs statuses for. */
+export const coverIds = (renderId: string | null, nextRenderId: string | null) => [renderId, nextRenderId].filter((id): id is string => !!id);

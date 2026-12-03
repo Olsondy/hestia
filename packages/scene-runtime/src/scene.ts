@@ -8,6 +8,7 @@ import { resolveCatalog } from '../../catalog/src/catalog';
 import { prototypeFurniture } from '../../catalog/src/prototype-visual';
 import { resolveLighting, resolveMaterial } from '../../styles/src/catalog';
 import { defaultVisualStyle } from '../../contracts/src/styles';
+import type { CameraShot } from '../../contracts/src/renders';
 import { ambienceProp } from './props';
 import { addArchitecturalDetail, isOutdoorRoom } from './architecture';
 import { RenderStage, type LightingState } from './stage';
@@ -518,6 +519,24 @@ export class SpatialScene {
   getSnapshot() { if (!this.model) throw new Error('No scene loaded'); return structuredClone(this.model.data); }
   getObject(id: string) { return this.model?.objects.get(id); }
   getCamera(): CameraState { return { position: this.camera.position.toArray(), target: this.controls.target.toArray() }; }
+  /** K06-9: what this view shows now, for a still from the same camera (the plan look is not a shot). */
+  getShot(): CameraShot | null {
+    if (this.presentation === 'plan') return null;
+    const [px, py, pz] = this.camera.position.toArray(), [tx, ty, tz] = this.controls.target.toArray();
+    return { view: this.getView(), position: [px, py, pz], target: [tx, ty, tz], fov: this.camera.fov, aspect: this.camera.aspect,
+      presentation: this.presentation === 'interior' ? 'interior' : this.presentation === 'overview' ? 'overview' : 'standard', lighting: this.stage.state.mode === 'night' ? 'night' : 'day' };
+  }
+  /** Frames a shot taken in another view: same storey, eye and target; the horizontal field of view is kept across aspects. */
+  applyShot(shot: CameraShot) {
+    this.endTween();
+    if (JSON.stringify(shot.view) !== JSON.stringify(this.view)) this.setView(shot.view, true);
+    const horizontal = 2 * Math.atan(Math.tan(T.MathUtils.degToRad(shot.fov / 2)) * shot.aspect);
+    this.camera.fov = T.MathUtils.clamp(T.MathUtils.radToDeg(2 * Math.atan(Math.tan(horizontal / 2) / this.camera.aspect)), 10, 100);
+    this.camera.updateProjectionMatrix();
+    this.camera.position.fromArray(shot.position); this.controls.target.fromArray(shot.target); this.controls.update();
+    if (shot.lighting === 'night') this.setLighting({ mode: 'night' });
+    this.setPresentation(shot.presentation); this.draw();
+  }
   setCamera(value: CameraState) { this.camera.position.fromArray(value.position); this.controls.target.fromArray(value.target); this.controls.update(); this.draw(); }
   project(id: string) {
     const object = this.getObject(id); if (!object) throw new Error(`Unknown object: ${id}`);

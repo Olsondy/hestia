@@ -26,6 +26,7 @@ import { enqueueSchemeRender, readRenderImage, renderStatuses } from '../../rend
 import { generateSchemes } from './generate';
 import { sharingOf } from './sharing-view';
 import { followOf, lastCustomerAction } from './follow-view';
+import { agentOrigins } from './origin';
 
 export type RequestRow = {
   id: string; workspace_id: string; customer_id: string | null; created_by: string; origin: 'customer' | 'member'; project_id: string; request_id: string; request_hash: string;
@@ -119,6 +120,7 @@ export async function view(client: Pick<PoolClient, 'query'>, row: RequestRow, a
     : await tx.select(schemeColumns).from(finishSchemes).where(and(eq(finishSchemes.requestId, row.id), audience === 'customer' ? eq(finishSchemes.pendingReview, false) : undefined))
       .orderBy(asc(finishSchemes.ordinal)) as SchemeRow[];
   const renders = await renderStatuses(row.project_id, schemes.flatMap(s => s.render_id ? [s.render_id] : []), client);
+  const origins = audience === 'member' ? await agentOrigins(client, schemes.map(s => s.id)) : new Map();
   // Soft style names for display; retired versions still resolve so existing schemes keep their labels.
   const softCatalog = schemes.some(s => s.soft_style || s.soft_choices?.length) ? await softStyleCatalog(client as PoolClient, row.workspace_id) : [];
   const summary = (ref: SoftStyleReference | null | undefined) => {
@@ -135,7 +137,8 @@ export async function view(client: Pick<PoolClient, 'query'>, row: RequestRow, a
         surfaceDesign: s.surface_design, render: render ? { id: render.id, status: render.status, width: render.width, height: render.height, error: render.error, imageHref,
           label: render.label, updatedAt: render.updatedAt,
           trace: audience === 'member' ? { snapshotHash: render.snapshotHash, assetVersion: render.assetVersion, rendererVersion: render.rendererVersion } : null } : null,
-        softStyle: summary(s.soft_style), softChoices: (s.soft_choices ?? []).map(summary).filter((x): x is NonNullable<typeof x> => !!x), pendingReview: s.pending_review };
+        softStyle: summary(s.soft_style), softChoices: (s.soft_choices ?? []).map(summary).filter((x): x is NonNullable<typeof x> => !!x), pendingReview: s.pending_review,
+        ...(origins.has(s.id) ? { agentOrigin: origins.get(s.id) } : {}) };
     }),
     confirmation: await confirmationOf(client, row.id, schemes),
     createdAt: row.created_at.toISOString(), updatedAt: row.updated_at.toISOString(), publishedAt: row.published_at?.toISOString() ?? null };

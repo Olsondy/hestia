@@ -20,7 +20,7 @@ import { updateEnterprise } from '../../model-registry/src/grants';
 import type { VersionBaseInput } from '../../contracts/src/agent-schemes';
 import { createMemberRequest, lockedRequest, view } from './service';
 import { publishScheme } from './agent';
-import { readLeadConversation, startLeadConversation } from './conversation';
+import { listLeadConversations, readLeadConversation, readLeadConversationById, startLeadConversation } from './conversation';
 import { adoptSchemeVersion, readVersionScene } from './versions';
 
 // K06-4 (ADR-0021, with K03's ADR-0019 checks): the working scheme of a lead conversation, saved as versions, and
@@ -168,4 +168,51 @@ test('adoption is refused after the space changed, for an archived conversation,
   const fresh = await turn(change([white], null), undefined, '只铺客厅地面');
   assert.equal(fresh.conversation!.outcome!.kind, 'no_change', 'a blank start without a soft style is incomplete');
   assert.equal(fresh.conversation!.outcome!.note, '草稿不完整');
+});
+
+test('history: archived conversations newest first with turns and outcome; read-only reading; lead schemes trace back to their turn', async () => {
+  const restart = () => startLeadConversation(member, workspaceId, lead.id, { operationId: randomUUID() });
+  const noScheme = (await conversation()).id;
+  await restart();
+  const unadopted = (await conversation()).id;
+  await turn(change([white]), undefined, '客厅换白色');
+  await restart();
+  const open = await conversation();
+  const made = await turn(change([wall]), undefined, '电视墙用木纹石');
+  await adopt(made.conversation!.outcome!.version!.id);
+
+  const list = await listLeadConversations(member, workspaceId, lead.id), first = list.at(-1)!;
+  assert.deepEqual(list.map(c => c.id).slice(0, 2), [unadopted, noScheme], 'newest first; the open conversation is not listed');
+  assert.ok(!list.some(c => c.id === open.id));
+  const count = async (id: string) => Number((await pool.query('SELECT count(*) FROM design_tasks WHERE conversation_id=$1', [id])).rows[0].count);
+  const none = list.find(c => c.id === noScheme)!;
+  assert.deepEqual([none.title, none.turns, none.versions, none.adopted], ['只铺客厅地面', 1, 0, null], 'no scheme');
+  assert.deepEqual([list[0].title, list[0].turns, list[0].versions, list[0].adopted], ['客厅换白色', 1, 1, null], 'made a version, never adopted');
+  assert.equal(first.turns, await count(first.id));
+  assert.ok(first.endedAt && first.startedAt <= first.endedAt);
+
+  // The first conversation: v2 adopted as a pending scheme, updated to v3, published; then v1 adopted as a new scheme.
+  const lead_ = await transaction(async client => view(client, await lockedRequest(client, lead.id), 'member'));
+  const letter = (id: string) => String.fromCharCode(64 + lead_.schemes.find(s => s.id === id)!.ordinal);
+  const old = (await readLeadConversationById(member, workspaceId, lead.id, first.id))!;
+  const traced = lead_.schemes.filter(s => s.agentOrigin && !s.agentOrigin.current);
+  assert.deepEqual(traced.map(s => s.agentOrigin!.n).sort(), [1, 3], 'the updated scheme traces to v3, its latest adoption; the other to v1');
+  const byV1 = traced.find(s => s.agentOrigin!.n === 1)!, byV3 = traced.find(s => s.agentOrigin!.n === 3)!;
+  assert.deepEqual(first.adopted, { n: 1, scheme: letter(byV1.id) }, 'the list shows the latest adoption');
+  const turnOf = (n: number) => old.turns.find(t => t.id === old.versions.find(v => v.n === n)!.taskId)!.turn;
+  assert.deepEqual([byV3.agentOrigin!.conversationId, byV3.agentOrigin!.turn, byV3.agentOrigin!.taskId], [first.id, turnOf(3), old.versions[2].taskId]);
+  assert.equal(byV1.agentOrigin!.turn, turnOf(1));
+  const current = lead_.schemes.find(s => s.agentOrigin?.current)!;
+  assert.deepEqual([current.agentOrigin!.conversationId, current.agentOrigin!.n], [open.id, 1], 'a scheme from the open conversation traces there');
+  const customer = await transaction(async client => view(client, await lockedRequest(client, lead.id), 'customer'));
+  assert.ok(customer.schemes.every(s => !s.agentOrigin), 'customers never see where a scheme came from');
+
+  assert.deepEqual([old.archived, old.versions.length, old.turns.length], [true, 3, first.turns]);
+  assert.ok(old.steps[old.versions[0].taskId]?.some(e => e.data.kind === 'tile'), 'each turn keeps its design process');
+  await assert.rejects(adopt(old.versions[0].id), { code: 'VERSION_ARCHIVED' }, 'a version of an archived conversation can only be looked at');
+  assert.ok((await readVersionScene(member, workspaceId, lead.id, old.versions[0].id)).rooms.length > 0, 'but its scene can still be read');
+  assert.equal((await readLeadConversationById(member, workspaceId, lead.id, open.id))!.archived, false);
+  await assert.rejects(readLeadConversationById(outsider, workspaceId, lead.id, first.id), { code: 'NOT_FOUND' });
+  await assert.rejects(listLeadConversations(outsider, workspaceId, lead.id), { code: 'NOT_FOUND' });
+  await assert.rejects(readLeadConversationById(member, workspaceId, lead.id, randomUUID()), { code: 'NOT_FOUND' });
 });

@@ -37,7 +37,11 @@ export type FinishSchemeView = {
   softChoices: SoftStyleSummary[];
   /** K03: adopted from an Agent candidate and not yet published by a member; never shown to customers. */
   pendingReview: boolean;
+  /** K06-6: the Agent turn whose version was last adopted into this scheme (members only; absent for customers and hand-made schemes). */
+  agentOrigin?: AgentOrigin;
 };
+/** K06-6: where a lead scheme came from — conversation, turn and version; `current` when that conversation is still the open one. */
+export type AgentOrigin = { conversationId: string; taskId: string; turn: number; n: number; at: string; current: boolean };
 /** Display data of one finish in a request: name, kind and owning level (for floor tabs). */
 export type RequestFinishView = { id: string; name: string; kind: 'floor' | 'wall' | 'stair'; levelId: string | null; levelName: string | null };
 export type FinishRequestView = {

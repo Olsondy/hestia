@@ -30,6 +30,7 @@ const apiRoot = fileURLToPath(new URL('../../../apps/web/app/api/', import.meta.
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 // Workbench reads 平台支持 may use (GET); every other handler must refuse it.
 const READS = new Set(['workspaces/by-slug/[slug]', 'workspaces/[workspaceId]', 'workspaces/[workspaceId]/leads', 'workspaces/[workspaceId]/leads/[requestId]/conversation',
+  'workspaces/[workspaceId]/leads/[requestId]/conversations', 'workspaces/[workspaceId]/leads/[requestId]/conversations/[conversationId]',
   'workspaces/[workspaceId]/leads/[requestId]/versions/[versionId]/scene', 'workspaces/[workspaceId]/leads/[requestId]/schemes/[schemeId]/scene',
   'workspaces/[workspaceId]/catalog', 'workspaces/[workspaceId]/models', 'workspaces/[workspaceId]/usage', 'workspaces/[workspaceId]/support-visits',
   'projects/[id]/tasks', 'projects/[id]/tasks/[taskId]', 'projects/[id]/tasks/[taskId]/events', 'projects/[id]/floorplan-imports/[importId]',
@@ -118,7 +119,7 @@ test('平台支持 reads what the workbench shows', async () => {
   assert.equal(leads.status, 200);
   assert.deepEqual(leads.body.leads.map((l: { id: string }) => l.id), [ids.requestId]);
   for (const name of ['workspaces/[workspaceId]', 'workspaces/[workspaceId]/catalog', 'workspaces/[workspaceId]/models', 'workspaces/[workspaceId]/usage',
-    'workspaces/[workspaceId]/leads/[requestId]/conversation', 'projects/[id]/tasks', 'projects/[id]/renders/[renderId]'])
+    'workspaces/[workspaceId]/leads/[requestId]/conversation', 'workspaces/[workspaceId]/leads/[requestId]/conversations', 'projects/[id]/tasks', 'projects/[id]/renders/[renderId]'])
     assert.equal((await read(name)).status, 200, name);
   assert.ok(Array.isArray((await read('workspaces/[workspaceId]/models')).body.models), 'admin-level model view');
 });

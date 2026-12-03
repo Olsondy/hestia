@@ -14,7 +14,9 @@ import { SchemeViewer } from '../client/scheme-viewer';
 import type { SceneSnapshot } from '../client/client-api';
 import { actionsOf, ago, leadsOf, Note, Shell, tidy, useWorkbench, who, roProps } from './workbench-app';
 import { Modal, ShareDialog, useBindingActions } from './workbench-share';
-import { AgentPanel, asScheme, labelOf, letterOf, useConversation, useSchemeActions, type Process, type Shown } from './workbench-agent';
+import { AgentPanel, asScheme, labelOf, letterOf, useConversation, useConversationById, useSchemeActions, type Process, type Shown } from './workbench-agent';
+import { HistoryPanel } from './workbench-history';
+import type { AgentOrigin } from '../../../../packages/contracts/src/finish-requests';
 import { BusyLayer, FocusCard, type Focus, type StepView } from './workbench-process';
 
 // ---------- 共用 ----------
@@ -150,7 +152,13 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
   const [tab, setTab] = useState<Tab>('scheme'), [left, setLeft] = useState(true), [agent, setAgent] = useState(() => search.get('agent') === '1'), [view, setView] = useState<'image' | '3d' | 'plan'>('image');
   const levels = levelsOf(lead.finishes), [level, setLevel] = useState(levels[0]?.[0] ?? '');
   const fallback = list.find(s => s.id === defaultId) ?? list[0];
-  const scheme = schemeId === 'work' ? working ?? fallback : list.find(s => s.id === schemeId) ?? fallback;
+  const current = schemeId === 'work' ? working ?? fallback : list.find(s => s.id === schemeId) ?? fallback;
+  // K06-6: the Agent panel shows the open conversation or the history; a version of an archived conversation can be
+  // looked at on the stage (read-only, never adopted) until the member goes back to the current view.
+  const [history, setHistory] = useState<'list' | string | null>(null), [target, setTarget] = useState<string | null>(null);
+  const [peek, setPeek] = useState<{ conversationId: string; versionId: string } | null>(null);
+  const peeked = useConversationById(lead, peek?.conversationId ?? null).data?.versions.find(item => item.id === peek?.versionId);
+  const scheme = peeked ? asScheme(peeked) : current;
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const put = (key: string, value: string | null) => { if (value) params.set(key, value); else params.delete(key); };
@@ -160,7 +168,7 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
     const query = params.toString(), next = `${window.location.pathname}${query ? `?${query}` : ''}`;
     if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(window.history.state, '', next);
   }, [schemeId, ver, agent, defaultId]);
-  const latestN = versions.length, history = !!scheme?.version && scheme.version.n < latestN;
+  const latestN = versions.length, olderVersion = !!scheme?.version && scheme.version.n < latestN;
   const adoptedLetter = adopted ? letterOf(lead, adopted.schemeId) : '', adoptedPending = !!lead.schemes.find(s => s.id === adopted?.schemeId)?.pendingReview;
   const image = imageOf(scheme), a = actionsOf(lead);
   const scenePath = scheme?.version ? `versions/${scheme.id}/scene` : `schemes/${scheme?.id}/scene`;
@@ -170,9 +178,9 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
   const follow = useFollow(lead), schemeActions = useSchemeActions(lead);
   const toggleLeft = () => { const next = !left; setLeft(next); if (next && narrow()) setAgent(false); };
   const toggleAgent = () => { const next = !agent; setAgent(next); if (next && narrow()) setLeft(false); };
-  const pickScheme = (id: string) => { const isVersion = versions.some(item => item.id === id); setSchemeId(isVersion ? 'work' : id); if (isVersion) setVer(null); };
+  const pickScheme = (id: string) => { setPeek(null); const isVersion = versions.some(item => item.id === id); setSchemeId(isVersion ? 'work' : id); if (isVersion) setVer(null); };
   const showVersion = (id: string) => { const found = versions.find(item => item.id === id); if (!found) return;
-    setSchemeId('work'); setVer(found.n === latestN ? null : found.n); setView('image'); setTab('scheme'); if (!narrow()) setLeft(true); };
+    setPeek(null); setSchemeId('work'); setVer(found.n === latestN ? null : found.n); setView('image'); setTab('scheme'); if (!narrow()) setLeft(true); };
 
   const media = !scheme ? <div className="stage__plan"><p>{lead.status === 'assisted_conversion' ? '图纸在排队，整理户型并出方案后在这里显示' : lead.status === 'awaiting_drawing' ? '客户还没有上传图纸' : lead.status === 'conversion_failed' ? '客户的图纸没能自动识别' : '方案生成后在这里显示'}</p></div>
     : view !== 'image' ? <div className="stage__3d"><SchemeViewer scene={scene.data} plan={view === 'plan'}/></div>
@@ -191,7 +199,9 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
     setAsk({ title: `采用 v${found.n}`, text: adopted && adoptedPending ? `会更新待审方案 ${adoptedLetter}（现在是 v${adopted.n}），客户仍看不到；核对后再发布。`
       : '采用后成为线索的一套待审方案，客户仍看不到；核对后再发布。', action: '采用', run: () => schemeActions.adopt.mutate(id) }); };
   const v = scheme?.version;
-  const foot = v ? adopted?.n === v.n
+  const foot = peeked ? <><span className="hint">历史对话里的版本，只读，不能采用。</span>
+      <button className="btn btn--secondary btn--grow" onClick={() => setPeek(null)}>回到当前画面</button></>
+    : v ? adopted?.n === v.n
       ? <><span className="hint">{`v${v.n} 已采用为方案 ${adoptedLetter}。继续和 Agent 改出新版本后，可以再采用来更新它。`}</span>
         <button className="btn btn--secondary btn--grow" onClick={() => setSchemeId(adopted.schemeId)}>查看方案 {adoptedLetter}</button></>
       : <><span className="hint">{actionError ? actionError.message : v.stale ? '空间在这一版生成后已经变化，不能采用，请让 Agent 按现在的空间重新出方案。'
@@ -223,6 +233,13 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [process.step?.seq, process.running]);
   const takeOver = () => { if (process.running) setFollowing(false); };
+  const focusStep = (step: StepView) => {
+    if (step.finishIds.length && levelOfFinish(step.finishIds[0])) setLevel(levelOfFinish(step.finishIds[0]));
+    setFocus({ finishIds: step.finishIds, title: step.title, summary: step.summary, live: false });
+  };
+  const peekAt = (conversationId: string, versionId: string) => { setPeek({ conversationId, versionId }); setView('image'); setTab('scheme'); if (!narrow()) setLeft(true); };
+  /** From a lead scheme to the turn that made it: the open conversation, or that archived conversation in the history. */
+  const trace = (origin: AgentOrigin) => { setAgent(true); setHistory(origin.current ? null : origin.conversationId); setTarget(origin.taskId); if (narrow()) setLeft(false); };
   const lookBack = (step: StepView, n: number | null) => {
     const found = n ? versions.find(item => item.n === n) : undefined;
     if (found) showVersion(found.id);
@@ -234,8 +251,8 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
     <div className="stage">{media}{process.running && <BusyLayer step={process.step} count={process.count}/>}</div>
     {focus && <FocusCard focus={focus} levelName={levelName} levelId={level} plan={catalog.data?.demoVilla.plan} planFinishes={catalog.data?.demoVilla.finishes ?? []}
       following={following} onFollow={() => { setFollowing(true); const id = process.step?.finishIds[0]; if (levelOfFinish(id)) setLevel(levelOfFinish(id)); }} onClose={() => setFocus(null)}/>}
-    <div className="caption"><b>{scheme ? v ? `工作方案 v${v.n}${history ? '（历史版本）' : ''} · ${scheme.name}` : `方案 ${labelOf(scheme)} · ${scheme.name}` : '还没有方案'}</b>
-      {scheme && <span>{hidden ? v ? `客户不可见${adopted?.n === v.n ? ` · 已采用为方案 ${adoptedLetter}` : ''}` : '待审 · 客户不可见' : `修订 ${scheme.revision}${scheme.id === confirmedId ? (reconfirm ? ' · 确认后又调整过' : ' · 客户已确认') : ''}`} · {view === 'image' ? '效果图示意' : view === 'plan' ? '平面图 · 拖动平移' : '拖动旋转'}</span>}
+    <div className="caption"><b>{scheme ? peeked ? `历史对话 v${peeked.n} · ${scheme.name}` : v ? `工作方案 v${v.n}${olderVersion ? '（历史版本）' : ''} · ${scheme.name}` : `方案 ${labelOf(scheme)} · ${scheme.name}` : '还没有方案'}</b>
+      {scheme && <span>{peeked ? '只读 · 客户不可见' : hidden ? v ? `客户不可见${adopted?.n === v.n ? ` · 已采用为方案 ${adoptedLetter}` : ''}` : '待审 · 客户不可见' : `修订 ${scheme.revision}${scheme.id === confirmedId ? (reconfirm ? ' · 确认后又调整过' : ' · 客户已确认') : ''}`} · {view === 'image' ? '效果图示意' : view === 'plan' ? '平面图 · 拖动平移' : '拖动旋转'}</span>}
       {scheme && <SchemeInfo scheme={scheme} title={`${labelOf(scheme)} · ${scheme.name}`} className="caption__info"/>}</div>
     {left && <aside className="float float--left" aria-label="方案与客户">
       <header className="float__head"><Link className="back" href={`${base}/leads`}><Icon name="back" size={16}/> 线索</Link>
@@ -244,11 +261,17 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
           {a.contact && <span className="tag tag--act">请求联系</span>}{a.apply && <span className="tag tag--act">绑定申请</span>}</p>
         <div className="segmented" role="tablist">{tabs.map(([key, label]) => <button key={key} role="tab" aria-selected={tab === key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}</div>
       </header>
-      <div className="float__body">{tab === 'scheme' ? <SchemeTab lead={lead} list={list} scheme={scheme} latestN={latestN} onPick={pickScheme} level={level} levelName={levelName}/>
+      <div className="float__body">{tab === 'scheme' ? <SchemeTab lead={lead} list={list} scheme={scheme} latestN={latestN} onPick={pickScheme} level={level} levelName={levelName} onTrace={agentBlocked ? undefined : trace}/>
         : tab === 'client' ? <ClientTab lead={lead} follow={follow}/> : <ShareTab lead={lead} onShare={() => setSharing(true)}/>}</div>
       {foot && <footer className="float__foot">{foot}</footer>}
     </aside>}
-    {showAgent && <AgentPanel lead={lead} shown={scheme} onClose={() => setAgent(false)} onShow={showVersion} onAdopt={adopt} onProcess={setProcess} onFocus={lookBack}/>}
+    {showAgent && (history
+      ? <HistoryPanel lead={lead} view={history} target={target} onList={() => { setHistory('list'); setTarget(null); }} onOpen={id => { setHistory(id); setTarget(null); }}
+        onBack={() => { setHistory(null); setTarget(null); }} onClose={() => setAgent(false)} onPeek={peekAt}
+        onFocus={(conversationId, step, versionId) => { if (versionId) peekAt(conversationId, versionId); focusStep(step); }}/>
+      // The turn starts from what the member looks at; a peeked archived version is not a base, so the current view is sent.
+      : <AgentPanel lead={lead} shown={current} onClose={() => setAgent(false)} onShow={showVersion} onAdopt={adopt} onProcess={setProcess} onFocus={lookBack}
+        onHistory={view => { setHistory(view); setTarget(null); }} target={target}/>)}
     <ShareDialog lead={lead} open={sharing} onClose={() => setSharing(false)}/>
     <Modal open={!!ask} onClose={() => setAsk(null)} label={ask?.title ?? '确认'}>{ask && <>
       <h2>{ask.title}</h2><p>{ask.text}</p>
@@ -263,7 +286,7 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
         <button aria-pressed={view === 'image'} onClick={() => { setView('image'); takeOver(); }}><Icon name="image" size={15} strokeWidth={1.6}/>效果图</button>
         <button aria-pressed={view === '3d'} onClick={() => { setView('3d'); takeOver(); }} disabled={!scheme.render}><Icon name="cube" size={15} strokeWidth={1.6}/>3D</button>
         <button aria-pressed={view === 'plan'} onClick={() => { setView('plan'); takeOver(); }} disabled={!scheme.render}><Icon name="plan" size={15} strokeWidth={1.6}/>平面图</button></div></>}
-      {v && latestN > 1 && <><span className="toolbar__sep"/><div className="segmented segmented--bare" role="radiogroup" aria-label="版本">{versions.slice(-5).map(item =>
+      {v && !peeked && latestN > 1 && <><span className="toolbar__sep"/><div className="segmented segmented--bare" role="radiogroup" aria-label="版本">{versions.slice(-5).map(item =>
         <button key={item.id} role="radio" aria-checked={item.n === v.n} aria-pressed={item.n === v.n} onClick={() => setVer(item.n === latestN ? null : item.n)}
           title={adopted?.n === item.n ? `已采用为方案 ${adoptedLetter}` : undefined}>v{item.n}{adopted?.n === item.n && <i className="ver-dot" aria-label="已采用"/>}</button>)}</div></>}
       <span className="toolbar__sep"/>
@@ -298,7 +321,8 @@ function useAddNote(lead: LeadView) {
   });
 }
 
-function SchemeTab({ lead, list, scheme, latestN, onPick, level, levelName }: { lead: LeadView; list: Shown[]; scheme: Shown | undefined; latestN: number; onPick: (id: string) => void; level: string; levelName: string }) {
+function SchemeTab({ lead, list, scheme, latestN, onPick, level, levelName, onTrace }: { lead: LeadView; list: Shown[]; scheme: Shown | undefined; latestN: number; onPick: (id: string) => void;
+  level: string; levelName: string; /** K06-6: open the conversation turn a scheme came from. */ onTrace?: (origin: AgentOrigin) => void }) {
   if (!scheme) return <p className="muted">{lead.status === 'assisted_conversion' ? '客户的图纸在排队，整理户型后出方案。'
     : lead.status === 'conversion_failed' ? `图纸没能自动识别：${lead.conversionError ?? ''}客户可以重新上传，或交给企业整理。`
       : lead.status === 'converting' ? '图纸正在自动识别。' : lead.status === 'awaiting_drawing' ? '客户还没有上传图纸。' : '还没有方案。可以打开 Agent 助手，让它在企业目录内出整体方案。'}</p>;
@@ -312,6 +336,9 @@ function SchemeTab({ lead, list, scheme, latestN, onPick, level, levelName }: { 
       <span className="scheme__meta">{item.id === confirmedId ? '客户已确认' : item.version ? <span className="tag tag--act">{item.version.stale ? '已过期' : `v${latestN}`}</span>
         : item.pendingReview || lead.status !== 'published' ? <span className="tag tag--act">待审</span> : `修订 ${item.revision}`}</span>
     </button></li>)}</ul>
+    {!scheme.version && scheme.agentOrigin && onTrace && <p className="origin"><Icon name="spark" size={14} strokeWidth={1.6}/>
+      <span>来自 Agent 对话 · {new Date(scheme.agentOrigin.at).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}</span>
+      <button type="button" className="text-link" onClick={() => onTrace(scheme.agentOrigin!)}>查看对话</button></p>}
     <section className="sect" style={{ marginTop: 22 }}><h3 className="sect__title">{levelName}硬装<small>{scheme.version ? `工作方案 v${scheme.version.n}` : `方案 ${labelOf(scheme)}`} · 示意素材</small></h3>
       {here.length ? here.map(finish => <div key={finish.id} className="kv"><span>{finish.name}</span><b>{finishLine(scheme, finish)}</b></div>)
         : <p className="muted small">本层没有铺贴饰面</p>}</section>

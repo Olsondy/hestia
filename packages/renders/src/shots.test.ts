@@ -3,31 +3,33 @@ import assert from 'node:assert/strict';
 import sharp from 'sharp';
 import { demoVillaScene } from '../../finishes/src/demo-villa-scene';
 import type { SceneSnapshot } from '../../contracts/src/scene';
-import { defaultShot, floorShot, floorShots } from './shots';
+import { queueOrder, roomShot, roomShots } from './shots';
 import { renderOutput } from './output';
 import { encodeStill, schemeShot } from './image';
 
-/** The demo villa with tiled floors added on storeys 2 (master bedroom) and 3 (tea room); `declared` adds an untiled one. */
-function upstairs(declared = false): SceneSnapshot {
+/** The demo villa with tiled floors added in the master bedroom (storey 2) and tea room (storey 3), and an untiled declared one. */
+function upstairs(): SceneSnapshot {
   const scene = demoVillaScene(), sample = scene.surfaceDesign!.tilings[0];
-  const extra = [{ id: 't-f2-bed', room: 'demo-villa-f2-room-6', name: '二层主卧地面' }, { id: 't-f3-tea', room: 'demo-villa-f3-room-1', name: '三层茶室地面' }];
+  const extra = [{ id: 't-f2-bed', room: 'demo-villa-f2-room-6' }, { id: 't-f3-tea', room: 'demo-villa-f3-room-1' }];
   return { ...scene,
-    finishes: [...scene.finishes!, ...extra.map(e => ({ id: e.id, kind: 'floor' as const, name: e.name, roomId: e.room })),
-      ...declared ? [{ id: 't-f2-hall', kind: 'floor' as const, name: '二层过厅地面', roomId: 'demo-villa-f2-room-3' }] : []],
+    finishes: [...scene.finishes!, ...extra.map(e => ({ id: e.id, kind: 'floor' as const, name: e.id, roomId: e.room })),
+      { id: 't-f2-hall', kind: 'floor' as const, name: '二层过厅地面', roomId: 'demo-villa-f2-room-3' }],
     surfaceDesign: { ...scene.surfaceDesign!, tilings: [...scene.surfaceDesign!.tilings, ...extra.map(e => ({ ...sample, finishId: e.id }))] } };
 }
 
-test('one still per tiled storey, each from the storey\'s largest tiled room; the default is the storey with most tiled floors', () => {
-  const villa = demoVillaScene(), only = floorShots(villa);
-  assert.deepEqual(only, [{ levelId: 'demo-villa-level-1', preset: 'interior-demo-villa-f1-room-2' }], 'the demo villa tiles only the ground floor, from the living room');
-  assert.equal(only[0].preset, schemeShot(villa), 'the same shot the single still used, so customers see the same default');
-  const three = floorShots(upstairs(true));
-  assert.deepEqual(three, [{ levelId: 'demo-villa-level-1', preset: 'interior-demo-villa-f1-room-2' },
-    { levelId: 'demo-villa-level-2', preset: 'interior-demo-villa-f2-room-6' }, { levelId: 'demo-villa-level-3', preset: 'interior-demo-villa-f3-room-1' }],
-  'storey order; an untiled declared finish does not pull the shot');
-  assert.equal(defaultShot(upstairs(), three)?.levelId, 'demo-villa-level-1');
-  assert.equal(floorShot(upstairs(), 'demo-villa-level-3'), 'interior-demo-villa-f3-room-1');
-  assert.equal(floorShot(villa, 'demo-villa-level-2'), undefined, 'a storey without tiling has no shot');
+test('one still per tiled room, from the interior shot of that room; walls go to the room on their tiled face', () => {
+  const villa = demoVillaScene(), shots = roomShots(villa);
+  // Ground floor: living/dining floors and the TV wall (living room side), the hall floor and the stair treads (hall).
+  assert.deepEqual(shots.map(s => [s.roomId, s.name, s.preset]), [['demo-villa-f1-room-2', '餐厅 · 客厅', 'interior-demo-villa-f1-room-2'],
+    ['demo-villa-f1-room-3', '楼梯 · 过厅', 'interior-demo-villa-f1-room-3']], 'largest tiled floor first; the kitchen behind the TV wall gets none');
+  assert.equal(shots[0].preset, schemeShot(villa), 'the default is the shot the single still used, so customers see the same image');
+  const more = roomShots(upstairs());
+  assert.deepEqual(more.map(s => s.roomId), ['demo-villa-f1-room-2', 'demo-villa-f1-room-3', 'demo-villa-f2-room-6', 'demo-villa-f3-room-1'],
+    'storey order; an untiled declared finish gets no still');
+  assert.deepEqual(queueOrder(more, upstairs()).map(s => s.roomId), ['demo-villa-f1-room-2', 'demo-villa-f2-room-6', 'demo-villa-f3-room-1', 'demo-villa-f1-room-3'],
+    'the default first, then the main room of each storey, then the rest');
+  assert.equal(roomShot(upstairs(), 'demo-villa-f3-room-1'), 'interior-demo-villa-f3-room-1');
+  assert.equal(roomShot(villa, 'demo-villa-f1-room-1'), undefined, 'an untiled room has no shot');
 });
 
 test('output settings: 2560-wide ultra WebP by default, configurable, refused when unknown', () => {

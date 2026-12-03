@@ -50,6 +50,8 @@ async function published(cookie: string) {
   return created.body.request;
 }
 const renders = (projectId: string) => pool.query('SELECT count(*)::int AS n FROM project_renders WHERE project_id=$1', [projectId]).then(r => r.rows[0].n as number);
+/** K06-9: a revision renders one still per tiled room (at least one). */
+const stills = (schemeId: string) => pool.query('SELECT greatest(jsonb_array_length(room_renders), 1)::int AS n FROM finish_schemes WHERE id=$1', [schemeId]).then(r => r.rows[0].n as number);
 
 before(async () => {
   process.env.HESTIA_OTP_SOURCE_HEADER = 'x-real-ip';
@@ -99,9 +101,9 @@ test('an adjustment is a new rendered revision; retries and undo do not render a
   assert.equal(revised.revision, 2); assert.equal(revised.render.status, 'queued');
   const living = revised.surfaceDesign.tilings.find((t: { finishId: string }) => t.finishId === 'finish-f1-living-floor');
   assert.equal(living.stoneId, 'demo-limestone'); assert.equal(living.pattern, 'diagonal'); assert.equal(living.border, undefined);
-  assert.equal(await renders(request.projectId), before + 1);
+  assert.equal(await renders(request.projectId), before + await stills(scheme.id));
   assert.equal((await call(adjustRoute.POST, params, cookie, change)).body.request.schemes.find((s: { id: string }) => s.id === scheme.id).revision, 2, 'retry is idempotent');
-  assert.equal(await renders(request.projectId), before + 1, 'retry does not render twice');
+  assert.equal(await renders(request.projectId), before + await stills(scheme.id), 'retry does not render twice');
   // Refused options leave the scheme unchanged, with a reason.
   const refuse = async (extra: object, code: string) => {
     const result = await call(adjustRoute.POST, params, cookie, { operationId: randomUUID(), expectedRevision: 2, finishId: 'finish-f1-living-floor', ...extra });
@@ -116,7 +118,7 @@ test('an adjustment is a new rendered revision; retries and undo do not render a
   const undone = await call(undoRoute.POST, params, cookie, { operationId: randomUUID(), expectedRevision: 2 });
   const restored = undone.body.request.schemes.find((s: { id: string }) => s.id === scheme.id);
   assert.equal(restored.revision, 3); assert.deepEqual(restored.surfaceDesign, scheme.surfaceDesign); assert.equal(restored.render.id, scheme.render.id);
-  assert.equal(await renders(request.projectId), before + 1, 'undo re-uses the earlier image');
+  assert.equal(await renders(request.projectId), before + await stills(scheme.id), 'undo re-uses the earlier image');
   assert.equal((await call(undoRoute.POST, params, cookie, { operationId: randomUUID(), expectedRevision: 3 })).body.error.code, 'NOTHING_TO_UNDO');
   // Another customer cannot adjust it.
   assert.equal((await call(adjustRoute.POST, params, await customer(), { ...change, operationId: randomUUID() })).status, 404);
@@ -151,7 +153,7 @@ test('K02: whole schemes carry a soft style; switching is a rendered revision, u
   assert.equal(revised.revision, 2); assert.equal(revised.softStyle.id, 'demo-luxury'); assert.deepEqual(revised.surfaceDesign, scheme.surfaceDesign);
   assert.equal(revised.render.status, 'queued'); assert.notEqual(revised.render.id, scheme.render.id);
   assert.equal((await call(softStyleRoute.POST, params, cookie, toLuxury)).body.request.schemes[0].revision, 2, 'retry is idempotent');
-  assert.equal(await renders(request.projectId), before + 1, 'one render for the switch');
+  assert.equal(await renders(request.projectId), before + await stills(scheme.id), 'one set of stills for the switch');
   // The queued render's scene is furnished by the chosen style.
   const snapshot = (await pool.query('SELECT snapshot FROM project_renders WHERE id=$1', [revised.render.id])).rows[0].snapshot;
   const objects = snapshot.objects as { name?: string; softStyle?: { styleId: string } }[];
@@ -198,7 +200,7 @@ test('ADR-0010: a batch of changes with a soft style is one revision and one ren
   const living = revised.surfaceDesign.tilings.find((t: { finishId: string }) => t.finishId === 'finish-f1-living-floor');
   assert.deepEqual([living.stoneId, living.pattern, living.tile.length], ['demo-limestone', 'diagonal', .8]);
   assert.equal(revised.surfaceDesign.tilings.find((t: { finishId: string }) => t.finishId === 'finish-f1-tv-wall').stoneId, 'demo-beige-marble');
-  assert.equal(await renders(request.projectId), before + 1, 'one render for the whole batch');
+  assert.equal(await renders(request.projectId), before + await stills(scheme.id), 'one set of stills for the whole batch');
   assert.equal((await call(batchRoute.POST, params, cookie, batch)).body.request.schemes[0].revision, 2, 'retry is idempotent');
   // A conflicting change refuses the whole batch: nothing applied, no render.
   const refused = await call(batchRoute.POST, params, cookie, { operationId: randomUUID(), expectedRevision: 2, changes: [
@@ -206,6 +208,6 @@ test('ADR-0010: a batch of changes with a soft style is one revision and one ren
   assert.equal(refused.body.error.code, 'ADJUSTMENT_REJECTED', JSON.stringify(refused.body));
   const after = (await call(batchRoute.POST, params, cookie, { operationId: randomUUID(), expectedRevision: 2, changes: [], softStyle: { styleId: 'demo-chinese', styleVersion: 1 } })).body;
   assert.equal(after.error.code, 'NO_CHANGE');
-  assert.equal(await renders(request.projectId), before + 1);
+  assert.equal(await renders(request.projectId), before + await stills(scheme.id));
   assert.equal((await call(batchRoute.POST, params, cookie, { operationId: randomUUID(), expectedRevision: 2, changes: [] })).status, 400, 'an empty batch is invalid');
 });

@@ -1,12 +1,12 @@
 'use client';
 // K06-6：Agent 面板内的历史对话，按定稿原型（审阅 →「历史对话」）。列表 → 打开一段（只读，含设计过程）→ 回看其中的版本；
 // 历史对话不再提供给 Agent，其中的版本只能回看、不能采用。
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { LeadView } from '../../../../packages/contracts/src/finish-requests';
 import type { ConversationSummary } from '../../../../packages/finish-requests/src/conversation';
 import { Icon } from '../client/client-icons';
 import { Note } from './workbench-app';
-import { levelsOf, type StepView } from './workbench-process';
+import type { StepView } from './workbench-process';
 import { AgentLine, linesOf, savedSteps, useConversationById, useConversationList, useModelName } from './workbench-agent';
 
 const day = (iso: string) => new Date(iso).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' });
@@ -23,7 +23,7 @@ export function HistoryPanel({ lead, view, target, onList, onOpen, onBack, onClo
   const list = useConversationList(lead), id = view === 'list' ? null : view, one = useConversationById(lead, id), modelName = useModelName();
   const log = useRef<HTMLDivElement>(null), conv = one.data, summary = list.data?.find(c => c.id === id);
   useEffect(() => { log.current?.querySelector('.msg--target')?.scrollIntoView({ block: 'center' }); }, [target, conv?.id]);
-  const turns = conv?.turns ?? [], lines = linesOf(turns, ''), floors = useMemo(() => new Map(levelsOf(lead.finishes)), [lead.finishes]);
+  const turns = conv?.turns ?? [], lines = linesOf(turns, '');
   const versionOf = (versionId?: string) => conv?.versions.find(v => v.id === versionId);
   const head = id
     ? <><button type="button" className="back-link" onClick={onList}><Icon name="back" size={14}/> 历史对话</button>
@@ -35,7 +35,7 @@ export function HistoryPanel({ lead, view, target, onList, onOpen, onBack, onClo
   const body = error ? <Note kind="danger" title="读取失败">{error.message}</Note>
     : id ? !conv ? <p className="muted small">正在读取对话…</p>
       : lines.map(line => line.role === 'me' ? <div key={line.key} className={`msg msg--me${line.task?.id === target ? ' msg--target' : ''}`}>{line.text}</div>
-        : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} version={versionOf(line.task?.conversation?.outcome?.version?.id)} floors={floors}
+        : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} version={versionOf(line.task?.conversation?.outcome?.version?.id)}
           adopted={conv.adopted} ro archived={conv.archived} target={line.task?.id === target} steps={savedSteps(conv, line.task)} latestN={conv.versions.at(-1)?.n ?? null}
           onShow={versionId => onPeek(conv.id, versionId)} onAdopt={() => {}}
           onFocus={step => onFocus(conv.id, step, line.task?.conversation?.outcome?.version?.id ?? null)}/>)

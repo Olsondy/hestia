@@ -8,7 +8,7 @@ import { projectRenders, renderAttempts, resources } from '../../persistence/src
 import { privateStore, type PrivateFileStore } from '../../files/src/storage';
 import type { RenderRow } from './service';
 import { encodeStill, renderArtifact, schemeShot, type Still } from './image';
-import { floorShot } from './shots';
+import { roomShot } from './shots';
 import { PREVIEW_WIDTH } from './output';
 import { hash, bytesHash, renderVersions } from './versions';
 import { RENDER_LEASE_SECONDS } from './queue';
@@ -93,9 +93,9 @@ export async function runRender(id: string, options: { store?: PrivateFileStore;
     if (hash({ scene: row.snapshot, source: row.source, scale: row.scale, synthetic: row.synthetic }) !== row.snapshotHash)
       throw new DomainError('SNAPSHOT_MISMATCH', '来源快照校验失败。', 409);
     const scheme = row.source.kind === 'scheme' || row.source.kind === 'scheme-candidate' ? row.source : null;
-    // K06-9: a per-floor still is shot from its storey's main tiled room; the frozen snapshot decides, so a retry frames the same.
-    const preset = scheme?.levelId !== undefined ? floorShot(row.snapshot, scheme.levelId) : scheme ? schemeShot(row.snapshot) : undefined;
-    if (scheme?.levelId !== undefined && !preset) throw new DomainError('NO_FLOOR_SHOT', '这一层没有可用的室内机位。', 409);
+    // K06-9: a per-room still is shot from that room's interior camera; the frozen snapshot decides, so a retry frames the same.
+    const preset = scheme?.roomId ? roomShot(row.snapshot, scheme.roomId) : scheme ? schemeShot(row.snapshot) : undefined;
+    if (scheme?.roomId && !preset) throw new DomainError('NO_ROOM_SHOT', '这个房间没有可用的室内机位。', 409);
     const settings = { ...preset ? { preset } : {}, ...row.output ? { quality: row.output.quality, width: row.output.width } : {} };
     const png = await (options.render ?? renderArtifact)(row.snapshot, row.label,
       `项目修订 ${row.source.projectRevision}　快照 ${row.snapshotHash.slice(0, 12)}　资产 ${row.assetVersion.slice(0, 8)}　渲染 ${row.rendererVersion.slice(0, 8)}`,

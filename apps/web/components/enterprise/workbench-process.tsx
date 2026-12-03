@@ -3,7 +3,7 @@
 // 每一步对应一次工具调用（理解要求、选石材、铺贴、校验、软装）以及应用收尾时的出图；步骤事件随任务事件持久化，断线重连后按序号重放。
 import { useState } from 'react';
 import type { TaskEvent } from '../../../../packages/contracts/src/tasks';
-import type { ClientCatalogView, FloorStillView, RequestFinishView } from '../../../../packages/contracts/src/finish-requests';
+import type { ClientCatalogView, RoomStillView, RequestFinishView } from '../../../../packages/contracts/src/finish-requests';
 import { PlanDrawing } from '../client/client-parts';
 import { Icon } from '../client/client-icons';
 
@@ -27,8 +27,6 @@ export function stepsOf(events: TaskEvent[], generation: number | undefined): St
 
 /** The lead's storeys that carry finishes, in order: `[levelId, name]` (the floor switcher and the 出图 step's thumbnails). */
 export const levelsOf = (finishes: RequestFinishView[]) => [...new Map(finishes.map(f => [f.levelId ?? '', f.levelName ?? '本层'])).entries()];
-/** K06-9: the 出图 step's per-storey thumbnails, with the storey names. */
-export type Stills = { floors: FloorStillView[]; names: Map<string, string> };
 
 /** 3×3 dots: a diagonal wave while the Agent works, still when done. */
 export const Dots = ({ state }: { state: 'live' | 'done' | 'fail' | 'stopped' }) => <span className={`dots dots--${state}`} aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <i key={i}/>)}</span>;
@@ -37,7 +35,7 @@ const openByDefault = new Set(['understand', 'select', 'tile', 'check', 'render'
 
 /** The design process above a reply: collapsed by default; while running the head shows the current step. */
 export function RunBlock({ steps, running, phase, stopped, version, elapsedMs, stills, onFocus }: { steps: StepView[]; running: boolean; phase: string | null; stopped: boolean;
-  stills?: Stills;
+  /** K06-9: the version's per-room stills, shown as thumbnails in the 出图 step. */ stills?: RoomStillView[];
   /** The whole turn, model time included; the steps only time the tools. */
   elapsedMs?: number | null;
   version: number | null; onFocus: (step: StepView) => void }) {
@@ -68,16 +66,16 @@ export function RunBlock({ steps, running, phase, stopped, version, elapsedMs, s
   </div>;
 }
 
-function StepBody({ step, live, stills }: { step: StepView; live: boolean; stills?: Stills }) {
+function StepBody({ step, live, stills }: { step: StepView; live: boolean; stills?: RoomStillView[] }) {
   const rows = step.kind === 'understand' ? step.points.map(p => ['要点', p]) : step.points.map(p => [step.status === 'rejected' ? '原因' : '提示', p]);
-  const shots = stills?.floors ?? [];
+  const shots = stills ?? [];
   if (!rows.length && !step.picks?.length && !shots.length && !(live && step.kind === 'understand')) return null;
   return <div className="trace__body">
     {rows.map(([k, v], i) => <div key={i} className="trace__row"><span>{k}</span><b>{v}</b></div>)}
     {step.picks?.length ? <><ul className="trace__picks">{step.picks.map((pick, i) => <li key={i} className={`pick pick--${pick.mark}`}>
       <i className="sw sw--none"/><span><b>{pick.name}</b><em>{pick.mark === 'ok' ? '选用' : '排除'}</em><small>{pick.reason}</small></span></li>)}</ul>
       <p className="trace__note">取舍理由由 Agent 给出</p></> : null}
-    {shots.length > 0 && <div className="trace__renders">{shots.map(still => { const name = stills!.names.get(still.levelId) ?? '本层';
+    {shots.length > 0 && <div className="trace__renders">{shots.map(still => { const name = still.name;
       const href = still.previewHref ?? still.imageHref;
       // eslint-disable-next-line @next/next/no-img-element
       return href ? <img key={still.levelId} src={href} alt={`${name}效果图`} title={name} loading="lazy"/>

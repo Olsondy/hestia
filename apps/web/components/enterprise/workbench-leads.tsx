@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { followStatusNames, followStatuses, type ClientCatalogView, type FinishSchemeView, type FollowStatus, type LeadView } from '../../../../packages/contracts/src/finish-requests';
+import { followStatusNames, followStatuses, type ClientCatalogView, type FinishSchemeView, type FollowStatus, type LeadView, type RoomStillView } from '../../../../packages/contracts/src/finish-requests';
 import { ClientError, get, maskPhone, operationId, post } from '../client/client-api';
 import { Icon, type IconName } from '../client/client-icons';
 import { finishLine, letter } from '../client/client-request';
@@ -41,18 +41,20 @@ const latestOf = (lead: LeadView) => lead.lastCustomerAction ? { text: actionTex
 const spacedPhone = (phone: string | null | undefined) => (phone ?? '').replace(/^\+86/, '').replace(/(\d{3})(\d{4})(\d{4})/, '$1 $2 $3');
 const sourceText = (lead: LeadView) => lead.source === 'demo-villa' ? '示例别墅' : `图纸 · ${lead.drawingName ?? '未上传'}`;
 /**
- * K06-9: the still the stage shows for a storey. Schemes with per-storey stills show that storey's (none when it has no
- * tiling); older schemes have one still for every storey.
+ * K06-9: the stills of a scheme on one storey (one per tiled room, the main room first), and the one the stage shows: the
+ * picked room, else the storey's main room. Older schemes have a single still for every storey.
  */
-type StageStill = { state: 'image'; href: string } | { state: 'pending' | 'failed' | 'none'; floor: boolean };
-function stillFor(scheme: FinishSchemeView, level: string): StageStill {
-  const floors = scheme.floorRenders ?? [], floor = floors.length > 0, still = floor ? floors.find(f => f.levelId === level) : scheme.render;
-  if (!still) return { state: floor ? 'none' : 'pending', floor };
-  return still.imageHref ? { state: 'image', href: still.imageHref } : { state: still.status === 'failed' ? 'failed' : 'pending', floor };
+type StageStill = { state: 'image'; href: string } | { state: 'pending' | 'failed' | 'none'; perRoom: boolean };
+function roomsOf(scheme: FinishSchemeView | undefined, level: string): RoomStillView[] { return (scheme?.roomRenders ?? []).filter(r => r.levelId === level); }
+function stillFor(scheme: FinishSchemeView, level: string, room: string | null): StageStill {
+  const perRoom = !!scheme.roomRenders?.length, rooms = roomsOf(scheme, level);
+  const still = perRoom ? rooms.find(r => r.roomId === room) ?? rooms[0] : scheme.render;
+  if (!still) return { state: perRoom ? 'none' : 'pending', perRoom };
+  return still.imageHref ? { state: 'image', href: still.imageHref } : { state: still.status === 'failed' ? 'failed' : 'pending', perRoom };
 }
 /** Thumbnails (lead list, scheme list) load the 1280-wide preview copy when there is one. */
 const imageOf = (scheme: FinishSchemeView | undefined) => scheme?.render?.previewHref ?? scheme?.render?.imageHref ?? null;
-const stillsPending = (lead: LeadView) => lead.schemes.some(s => pending(s.render) || !!s.floorRenders?.some(pending));
+const stillsPending = (lead: LeadView) => lead.schemes.some(s => pending(s.render) || !!s.roomRenders?.some(pending));
 const narrow = () => typeof window !== 'undefined' && matchMedia('(max-width: 1180px)').matches;
 const day = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const when = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -163,7 +165,7 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
   const [schemeId, setSchemeId] = useState(() => { const asked = search.get('scheme');
     return asked === 'work' || lead.schemes.some(s => s.id === asked) ? asked! : defaultId; });
   const [tab, setTab] = useState<Tab>('scheme'), [left, setLeft] = useState(true), [agent, setAgent] = useState(() => search.get('agent') === '1'), [view, setView] = useState<'image' | '3d' | 'plan'>('image');
-  const levels = levelsOf(lead.finishes), [level, setLevel] = useState(levels[0]?.[0] ?? '');
+  const levels = levelsOf(lead.finishes), [level, setLevel] = useState(levels[0]?.[0] ?? ''), [room, setRoom] = useState<string | null>(null);
   const fallback = list.find(s => s.id === defaultId) ?? list[0];
   const current = schemeId === 'work' ? working ?? fallback : list.find(s => s.id === schemeId) ?? fallback;
   // K06-6: the Agent panel shows the open conversation or the history; a version of an archived conversation can be
@@ -183,7 +185,8 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
   }, [schemeId, ver, agent, defaultId]);
   const latestN = versions.length, olderVersion = !!scheme?.version && scheme.version.n < latestN;
   const adoptedLetter = adopted ? letterOf(lead, adopted.schemeId) : '', adoptedPending = !!lead.schemes.find(s => s.id === adopted?.schemeId)?.pendingReview;
-  const still = scheme ? stillFor(scheme, level) : null, a = actionsOf(lead);
+  const still = scheme ? stillFor(scheme, level, room) : null, a = actionsOf(lead);
+  const rooms = roomsOf(scheme, level), shownRoom = rooms.find(r => r.roomId === room) ?? rooms[0];
   const scenePath = scheme?.version ? `versions/${scheme.id}/scene` : `schemes/${scheme?.id}/scene`;
   const scene = useQuery({ queryKey: ['lead-scene', lead.id, scheme?.id, scheme?.revision], enabled: view !== 'image' && !!scheme?.render,
     queryFn: () => get<{ scene: SceneSnapshot }>(`/api/workspaces/${workspace.id}/leads/${lead.id}/${scenePath}`).then(r => r.scene) });
@@ -198,9 +201,9 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
   const media = !scheme ? <div className="stage__plan"><p>{lead.status === 'assisted_conversion' ? '图纸在排队，整理户型并出方案后在这里显示' : lead.status === 'awaiting_drawing' ? '客户还没有上传图纸' : lead.status === 'conversion_failed' ? '客户的图纸没能自动识别' : '方案生成后在这里显示'}</p></div>
     : view !== 'image' ? <div className="stage__3d"><SchemeViewer scene={scene.data} plan={view === 'plan'}/></div>
       // eslint-disable-next-line @next/next/no-img-element
-      : still?.state === 'image' ? <img className="stage__img" src={still.href} alt={`${scheme.version ? `工作方案 v${scheme.version.n}` : `方案 ${labelOf(scheme)}`}${levels.length > 1 ? ` ${levelName}` : ''} 效果图（示意）`}/>
+      : still?.state === 'image' ? <img className="stage__img" src={still.href} alt={`${scheme.version ? `工作方案 v${scheme.version.n}` : `方案 ${labelOf(scheme)}`}${shownRoom ? ` ${shownRoom.name}` : ''} 效果图（示意）`}/>
         : <div className="stage__plan"><p>{still?.state === 'none' ? '这一层没有铺贴，不出图'
-          : `${still?.floor && levels.length > 1 ? levelName : ''}效果图${still?.state === 'failed' ? '生成失败' : '生成中，完成后在这里显示'}`}</p>
+          : `${still?.perRoom && shownRoom ? shownRoom.name : ''}效果图${still?.state === 'failed' ? '生成失败' : '生成中，完成后在这里显示'}`}</p>
           {still?.state !== 'none' && scheme.render && <button type="button" className="text-link" onClick={() => setView('3d')}>先看 3D</button>}</div>;
   const reconfirm = lead.confirmation && !lead.confirmation.current;
   const hidden = !!scheme && (!!scheme.version || scheme.pendingReview || lead.status !== 'published');
@@ -280,7 +283,7 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
     {focus && <FocusCard focus={focus} levelName={levelName} levelId={level} plan={catalog.data?.demoVilla.plan} planFinishes={catalog.data?.demoVilla.finishes ?? []}
       following={following} onFollow={() => { setFollowing(true); const id = process.step?.finishIds[0]; if (levelOfFinish(id)) setLevel(levelOfFinish(id)); }} onClose={() => setFocus(null)}/>}
     <div className="caption"><b>{scheme ? peeked ? `历史对话 v${peeked.n} · ${scheme.name}` : v ? `工作方案 v${v.n}${olderVersion ? '（历史版本）' : ''} · ${scheme.name}` : `方案 ${labelOf(scheme)} · ${scheme.name}` : '还没有方案'}</b>
-      {scheme && <span>{peeked ? '只读 · 客户不可见' : hidden ? v ? `客户不可见${adopted?.n === v.n ? ` · 已采用为方案 ${adoptedLetter}` : ''}` : '待审 · 客户不可见' : `修订 ${scheme.revision}${scheme.id === confirmedId ? (reconfirm ? ' · 确认后又调整过' : ' · 客户已确认') : ''}`} · {view === 'image' ? '效果图示意' : view === 'plan' ? '平面图 · 拖动平移' : '拖动旋转'}</span>}
+      {scheme && <span>{peeked ? '只读 · 客户不可见' : hidden ? v ? `客户不可见${adopted?.n === v.n ? ` · 已采用为方案 ${adoptedLetter}` : ''}` : '待审 · 客户不可见' : `修订 ${scheme.revision}${scheme.id === confirmedId ? (reconfirm ? ' · 确认后又调整过' : ' · 客户已确认') : ''}`} · {view === 'image' ? `${shownRoom ? `${shownRoom.name} · ` : ''}效果图示意` : view === 'plan' ? '平面图 · 拖动平移' : '拖动旋转'}</span>}
       {scheme && <SchemeInfo scheme={scheme} title={`${labelOf(scheme)} · ${scheme.name}`} className="caption__info"/>}</div>
     {left && <aside className="float float--left" aria-label="方案与客户">
       <header className="float__head"><Link className="back" href={`${base}/leads`}><Icon name="back" size={16}/> 线索</Link>
@@ -310,6 +313,9 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
       <button className="tool" aria-pressed={left} onClick={toggleLeft} aria-label={left ? '收起方案面板' : '打开方案面板'}><Icon name="panel" size={18} strokeWidth={1.6}/></button>
       {levels.length > 1 && <><span className="toolbar__sep"/><div className="segmented segmented--bare" role="group" aria-label="楼层">{levels.map(([key, name]) =>
         <button key={key} aria-pressed={level === key} onClick={() => { setLevel(key); takeOver(); }}>{name}</button>)}</div></>}
+      {view === 'image' && rooms.length > 1 && <><span className="toolbar__sep"/><div className="segmented segmented--bare segmented--rooms" role="group" aria-label="房间">{rooms.map(r =>
+        <button key={r.roomId} aria-pressed={r.roomId === shownRoom?.roomId} onClick={() => { setRoom(r.roomId); takeOver(); }}
+          title={r.status === 'failed' ? '出图失败' : pending(r) ? '出图中' : undefined}>{r.name}{pending(r) && <i className="room-dot" aria-label="出图中"/>}</button>)}</div></>}
       {scheme && <><span className="toolbar__sep"/><div className="segmented segmented--bare" role="group" aria-label="查看方式">
         <button aria-pressed={view === 'image'} onClick={() => pickView('image')}><Icon name="image" size={15} strokeWidth={1.6}/>效果图</button>
         <button aria-pressed={view === '3d'} onClick={() => pickView('3d')} disabled={!scheme.render}><Icon name="cube" size={15} strokeWidth={1.6}/>3D</button>

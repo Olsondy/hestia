@@ -102,10 +102,11 @@ test('a turn that changes the scheme makes v1 with a queued render; the space an
   const [v1] = (await conversation()).versions;
   assert.deepEqual([v1.n, v1.base, v1.stale, v1.render?.status, v1.softStyle?.id], [1, null, false, 'queued', demoSoftStyles[0].id]);
   assert.deepEqual(v1.diff.finishes.map(f => [f.finishId, f.before]).sort(), [['finish-f1-living-floor', null], ['finish-f1-tv-wall', null]]);
-  const { rows: [render] } = await pool.query("SELECT source->>'kind' AS kind, source->>'levelId' AS level, output FROM project_renders WHERE id=$1", [v1.render!.id]);
-  assert.deepEqual([render.kind, render.level, render.output], ['scheme-candidate', 'demo-villa-level-1', { quality: 'ultra', width: 2560, format: 'webp' }],
-    'K06-9: a per-storey still with its output settings recorded');
-  assert.deepEqual(v1.floorRenders.map(f => [f.levelId, f.id]), [['demo-villa-level-1', v1.render!.id]], 'only the ground floor is tiled: one still, the default');
+  const { rows: [render] } = await pool.query("SELECT source->>'kind' AS kind, source->>'roomId' AS room, output FROM project_renders WHERE id=$1", [v1.render!.id]);
+  assert.deepEqual([render.kind, render.room, render.output], ['scheme-candidate', 'demo-villa-f1-room-2', { quality: 'ultra', width: 2560, format: 'webp' }],
+    'K06-9: a per-room still with its output settings recorded');
+  assert.deepEqual(v1.roomRenders.map(r => [r.roomId, r.name, r.id]), [['demo-villa-f1-room-2', '餐厅 · 客厅', v1.render!.id]],
+    'the living floor and the TV wall are both in the living room: one still, the default');
   assert.deepEqual([await revision(), (await customerSchemes()).length], [before, schemesBefore]);
   assert.ok((await readVersionScene(member, workspaceId, lead.id, v1.id)).rooms.length > 0);
   await assert.rejects(readVersionScene(outsider, workspaceId, lead.id, v1.id), { code: 'NOT_FOUND' });
@@ -151,11 +152,11 @@ test('adopting: the first makes a pending scheme, again while pending updates it
   assert.deepEqual((await conversation()).adopted, { n: 2, schemeId: pending.id });
   const updated = (await adopt(v3.id)).schemes.find(s => s.id === pending.id)!;
   assert.deepEqual([updated.revision, updated.pendingReview, (await conversation()).adopted?.n], [2, true, 3]);
-  // K06-9: the adopted scheme gets its own stills, the same storeys as the version's.
-  assert.deepEqual(updated.floorRenders?.map(f => f.levelId), v3.floorRenders.map(f => f.levelId));
-  assert.ok(updated.floorRenders!.every(f => !v3.floorRenders.some(v => v.id === f.id)) && updated.render?.id === updated.floorRenders![0].id);
+  // K06-9: the adopted scheme gets its own stills, the same rooms as the version's.
+  assert.deepEqual(updated.roomRenders?.map(r => r.roomId), v3.roomRenders.map(r => r.roomId));
+  assert.ok(updated.roomRenders!.every(r => !v3.roomRenders.some(v => v.id === r.id)) && updated.render?.id === updated.roomRenders![0].id);
   const shown = await transaction(async client => (await view(client, await lockedRequest(client, lead.id), 'customer')).schemes);
-  assert.ok(shown.every(s => !('floorRenders' in s)), 'customers get the default still only');
+  assert.ok(shown.every(s => !('roomRenders' in s)), 'customers get the default still only');
   await publishScheme(member, workspaceId, lead.id, pending.id, { operationId: randomUUID() });
   assert.ok((await schemes()).includes(pending.id));
   const after = await adopt(v1.id), added = after.schemes.find(s => s.pendingReview)!;
@@ -164,7 +165,7 @@ test('adopting: the first makes a pending scheme, again while pending updates it
   assert.deepEqual((await conversation()).adopted, { n: 1, schemeId: added.id });
 });
 
-test('K06-9: a scheme tiled on three storeys queues three stills, the default first and the others behind it', async () => {
+test('K06-9: a scheme tiled in four rooms on three storeys queues four stills, the default first and the others behind it', async () => {
   const { rows: [{ snapshot }] } = await pool.query('SELECT snapshot FROM projects WHERE id=$1', [lead.projectId]);
   const state = spatialStateSchema.parse(snapshot), sample = demoVillaDesign().tilings[0];
   const extra = [{ id: 'k069-f2', roomId: 'demo-villa-f2-room-6' }, { id: 'k069-f3', roomId: 'demo-villa-f3-room-1' }];
@@ -172,13 +173,15 @@ test('K06-9: a scheme tiled on three storeys queues three stills, the default fi
     surfaceDesign: { ...demoVillaDesign(), tilings: [...demoVillaDesign().tilings, ...extra.map(e => ({ ...sample, finishId: e.id }))] } });
   const schemeId = randomUUID(), projectRevision = await revision();
   const queued = await transaction(client => enqueueSchemeRenders(client, { projectId: lead.projectId, actorId: member.userId, projectRevision, state: tiled, scheme: { schemeId, revision: 1 }, label: '方案 K' }));
-  assert.deepEqual(queued.floorRenders.map(f => f.levelId), ['demo-villa-level-1', 'demo-villa-level-2', 'demo-villa-level-3']);
-  assert.equal(queued.renderId, queued.floorRenders[0].renderId, 'the default still is the storey with most tiled floors');
-  const { rows } = await pool.query(`SELECT r.id, r.source->>'levelId' AS level, r.label, j.priority FROM project_renders r JOIN hestia_renders.job j ON j.id = r.id
-    WHERE r.source->>'schemeId' = $1 ORDER BY r.created_at`, [schemeId]);
-  const byLevel = new Map(rows.map(r => [r.level, r]));
-  assert.ok(byLevel.get('demo-villa-level-2').label.startsWith('方案 K · 二层') && byLevel.get('demo-villa-level-3').label.startsWith('方案 K · 三层'));
-  assert.ok(byLevel.get('demo-villa-level-2').priority < byLevel.get('demo-villa-level-1').priority, 'other storeys wait behind the default still');
+  assert.deepEqual(queued.roomRenders.map(r => r.name), ['餐厅 · 客厅', '楼梯 · 过厅', '主卧', '茶室'], 'every tiled room, storey order');
+  assert.equal(queued.renderId, queued.roomRenders[0].renderId, 'the default still is the largest tiled floor');
+  const { rows } = await pool.query(`SELECT r.source->>'roomId' AS room, r.label, j.priority FROM project_renders r JOIN hestia_renders.job j ON j.id = r.id
+    WHERE r.source->>'schemeId' = $1`, [schemeId]);
+  const by = new Map(rows.map(r => [r.room, r]));
+  assert.ok(by.get('demo-villa-f2-room-6').label.startsWith('方案 K · 主卧') && by.get('demo-villa-f3-room-1').label.startsWith('方案 K · 茶室'));
+  const priority = (room: string) => by.get(room).priority as number;
+  assert.ok(priority('demo-villa-f1-room-2') > priority('demo-villa-f2-room-6') && priority('demo-villa-f2-room-6') > priority('demo-villa-f3-room-1')
+    && priority('demo-villa-f3-room-1') > priority('demo-villa-f1-room-3'), 'the default, then the main room of each other storey, then the rest');
 });
 
 test('adoption is refused after the space changed, for an archived conversation, and for outsiders', async () => {

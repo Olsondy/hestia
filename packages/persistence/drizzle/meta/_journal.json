@@ -155,6 +155,20 @@
       "when": 1796303116416,
       "tag": "0021_romantic_aqueduct",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796304820099,
+      "tag": "0022_abnormal_colossus",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796304825126,
+      "tag": "0023_dizzy_mandroid",
+      "breakpoints": true
     }
   ]
 }

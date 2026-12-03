@@ -1,6 +1,6 @@
-import type { FloorStillView, StillView } from '../../contracts/src/finish-requests';
+import type { RoomStillView, StillView } from '../../contracts/src/finish-requests';
 import type { RenderView } from '../../contracts/src/renders';
-import type { FloorRender } from '../../renders/src/service';
+import type { RoomRender } from '../../renders/src/service';
 
 /**
  * A scheme still as members or customers see it. `customerHref` (customers, share previews) replaces the project
@@ -13,6 +13,6 @@ export function stillView(render: RenderView, customerHref?: string): StillView 
     previewHref: preview ? customerHref ? `${customerHref}?size=preview` : render.previewHref : null,
     trace: customerHref ? null : { snapshotHash: render.snapshotHash, assetVersion: render.assetVersion, rendererVersion: render.rendererVersion } };
 }
-/** K06-9 (members): the per-storey stills, in storey order. */
-export const floorStills = (floors: FloorRender[], renders: Map<string, RenderView>): FloorStillView[] =>
-  floors.flatMap(floor => { const render = renders.get(floor.renderId); return render ? [{ ...stillView(render), levelId: floor.levelId }] : []; });
+/** K06-9 (members): the per-room stills, in storey order. */
+export const roomStills = (floors: RoomRender[], renders: Map<string, RenderView>): RoomStillView[] =>
+  floors.flatMap(floor => { const render = renders.get(floor.renderId); return render ? [{ ...stillView(render), levelId: floor.levelId, roomId: floor.roomId, name: floor.name }] : []; });

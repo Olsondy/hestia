@@ -13,7 +13,7 @@ import { privateStore, type PrivateFileStore } from '../../files/src/storage';
 import { enqueueRender } from './queue';
 import { hash, bytesHash, renderVersions } from './versions';
 import { artifactLabel } from './label';
-import { defaultShot, floorShots } from './shots';
+import { queueOrder, roomShots } from './shots';
 import { renderOutput } from './output';
 
 export type RenderRow = typeof projectRenders.$inferSelect & { source: RenderSource; snapshot: SceneSnapshot; scale: RenderView['scale'];
@@ -83,37 +83,37 @@ export async function createRender(principal: Principal, projectId: string, inpu
   });
   return getRender(principal, id, renderId);
 }
-/** K06-9: a scheme's per-storey stills, in storey order. */
-export type FloorRender = { levelId: string; renderId: string };
+/** K06-9: a scheme's per-room stills, in storey order (largest tiled floor first). */
+export type RoomRender = { levelId: string; roomId: string; name: string; renderId: string };
 type SchemeRenderInput = { projectId: string; actorId: string; projectRevision: number; state: SpatialState; scheme: { schemeId: string; revision: number };
   label: string; kind?: 'scheme' | 'scheme-candidate' };
 /**
  * Internal: queue the stills of a customer tiling scheme inside the caller's transaction. The caller has already
  * authorised the request; the frozen snapshot is the project state with the scheme's surface design. K06-9: one still per
- * tiled storey (each its own job, retried and failed on its own); `renderId` is the default still (the storey with most
- * tiled floors) that customers and share previews show. A scene without any interior shot gets one aerial still.
+ * tiled room (each its own job, retried and failed on its own); `renderId` is the default still (the largest tiled floor
+ * on the storey with most tiled floor area) that customers and share previews show, queued first, then each storey's main
+ * room, then the rest. A scene without any interior shot gets one still from the default camera.
  */
-export async function enqueueSchemeRenders(client: PoolClient, input: SchemeRenderInput, queue?: PgBoss): Promise<{ renderId: string; floorRenders: FloorRender[] }> {
+export async function enqueueSchemeRenders(client: PoolClient, input: SchemeRenderInput, queue?: PgBoss): Promise<{ renderId: string; roomRenders: RoomRender[] }> {
   const versions = await renderVersions(), state = input.state, output = renderOutput();
   const base = { kind: input.kind ?? 'scheme', ...input.scheme, projectRevision: input.projectRevision, fixedFactsId: state.fixedFacts.id, fixedFactsRevision: state.fixedFacts.revision } as const;
   const disclaimer = artifactLabel(base, state.scale, state.synthetic).split('　|　')[1];
-  const probe = toScene(state, input.label), shots = floorShots(probe), names = new Map((probe.levels ?? []).map(level => [level.id, level.name]));
-  const queueOne = async (levelId?: string, behind = false) => {
-    const source: RenderSource = levelId === undefined ? base : { ...base, levelId };
-    const floor = levelId !== undefined && shots.length > 1 ? names.get(levelId) : undefined;
-    const label = `${input.label}${floor ? ` · ${floor}` : ''}　|　${disclaimer}`, scene = toScene(state, label);
+  const probe = toScene(state, input.label), shots = roomShots(probe);
+  const queueOne = async (room?: { roomId: string; name: string }, behind = false) => {
+    const source: RenderSource = room ? { ...base, roomId: room.roomId } : base;
+    const label = `${input.label}${room?.name && shots.length > 1 ? ` · ${room.name}` : ''}　|　${disclaimer}`, scene = toScene(state, label);
     const snapshotHash = hash({ scene, source, scale: state.scale, synthetic: state.synthetic }), renderId = randomUUID(), requestId = randomUUID();
     await orm(client).insert(projectRenders).values({ id: renderId, actorId: input.actorId, projectId: input.projectId, requestId,
-      requestHash: hash({ kind: 'scheme-render', ...input.scheme, levelId, snapshotHash }), source, snapshot: scene, snapshotHash,
+      requestHash: hash({ kind: 'scheme-render', ...input.scheme, roomId: room?.roomId, snapshotHash }), source, snapshot: scene, snapshotHash,
       assetVersion: versions.assetVersion, rendererVersion: versions.rendererVersion, scale: state.scale, synthetic: state.synthetic,
       concept: !['calibrated', 'synthetic'].includes(state.scale), label, status: 'queued', output });
     await enqueueRender(client, renderId, queue, behind);
     return renderId;
   };
-  if (!shots.length) return { renderId: await queueOne(), floorRenders: [] };
-  const main = defaultShot(probe, shots)!, renderId = await queueOne(main.levelId), floorRenders: FloorRender[] = [];
-  for (const shot of shots) floorRenders.push({ levelId: shot.levelId, renderId: shot === main ? renderId : await queueOne(shot.levelId, true) });
-  return { renderId, floorRenders };
+  if (!shots.length) return { renderId: await queueOne(), roomRenders: [] };
+  const ordered = queueOrder(shots, probe), ids = new Map<string, string>();
+  for (const [index, shot] of ordered.entries()) ids.set(shot.roomId, await queueOne(shot, index > 0));
+  return { renderId: ids.get(ordered[0].roomId)!, roomRenders: shots.map(shot => ({ levelId: shot.levelId, roomId: shot.roomId, name: shot.name, renderId: ids.get(shot.roomId)! })) };
 }
 /** Internal status of renders the caller is already authorised to see (by project). */
 export async function renderStatuses(projectId: string, renderIds: string[], client: Pick<PoolClient, 'query'> = pool) {

@@ -527,6 +527,11 @@ dialog.modal::backdrop{background:#0c0c0e66}
 .msg__text ul,.msg__text ol{margin-top:6px;padding-left:18px;white-space:normal}.msg__text ul{list-style:disc}.msg__text ol{list-style:decimal}
 .msg__text li+li{margin-top:2px}.msg__text b{font-weight:600}
 .ver-dot{display:inline-block;width:5px;height:5px;margin-left:4px;border-radius:50%;background:var(--c-accent);vertical-align:2px}
+/* K06-9: a storey's rooms with stills; many rooms scroll sideways instead of widening the toolbar. */
+.segmented--rooms{max-width:min(44vw,520px);overflow-x:auto;scrollbar-width:none}
+.segmented--rooms::-webkit-scrollbar{display:none}
+.segmented--rooms button{flex:none;white-space:nowrap}
+.room-dot{display:inline-block;width:5px;height:5px;margin-left:5px;border-radius:50%;background:var(--c-ink-2);vertical-align:2px;animation:pulse 1.2s ease-in-out infinite}
 .msg .issues{margin-top:8px;display:grid;gap:4px;padding-left:16px;list-style:disc;font:var(--t-small);color:var(--c-ink-2)}
 .table__total{border-top:1px solid var(--c-line);border-radius:0;margin-top:4px}
 .table__total b{font-weight:500}

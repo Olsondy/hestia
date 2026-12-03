@@ -138,7 +138,7 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
   const uncertain = send.error instanceof ClientError && (send.error.code === 'NETWORK_ERROR' || send.error.status >= 500);
   const ro = !!workspace.support, sending = running || send.isPending, off = ro || sending || block === 'none' || block === 'quota';
   const submit = (event: FormEvent | null, value = text) => { event?.preventDefault(); const message = value.trim(); if (!message || off) return; if (value !== text) attempt.current = null; send.mutate(message); };
-  const modelName = (task: TaskView) => { const id = (task.conversation as { configuration?: { model?: string } } | undefined)?.configuration?.model;
+  const modelName = (task: TaskView) => { const id = task.conversation?.model;
     return models.data?.models.find(m => m.modelId === id)?.name ?? id ?? null; };
   const versionOf = (id?: string) => versions.find(v => v.id === id);
   const startingPoint = shown ? shown.version ? `工作方案 v${shown.version.n}` : `方案 ${labelOf(shown)} · ${shown.name}` : '空白户型';

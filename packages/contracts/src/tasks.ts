@@ -65,6 +65,8 @@ export type ConversationState = {
   outcome: ConversationOutcome | null;
   /** The finished turn's reply as saved, so earlier turns show their answer (the running turn streams it as events). */
   reply?: string;
+  /** The model id the turn ran on (shown by name in the Agent panel). */
+  model?: string;
   modelUsage: { inputTokens: number | null; outputTokens: number | null };
   /** K06-4: what a lead turn starts from, resolved when the turn is created. */
   base?: VersionBase | null;

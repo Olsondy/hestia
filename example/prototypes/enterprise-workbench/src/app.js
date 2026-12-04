@@ -347,7 +347,7 @@ const pickMark = {ok: '选用', no: '排除', alt: '可替代'};
 const versionOf = (l, convId, n) => { const v = convById(l.agent, convId)?.work?.versions[n - 1]; return v && {...v, id: 'W', work: true}; };
 function traceHTML(l, m, ref, mi) {
   const finished = !m.trace.some(st => st.status === 'now'), n = m.result?.n;
-  const detail = !!uiOf(l).detail, total = m.trace.filter(st => st.status !== 'todo').reduce((a, st) => a + st.ms, 0);
+  const total = m.trace.filter(st => st.status !== 'todo').reduce((a, st) => a + st.ms, 0);
   const steps = m.trace.map((st, si) => {
     const open = st.status === 'now' || st.status === 'fail' || st.status === 'done' && (['understand', 'select', 'check', 'render'].includes(st.kind) || m.open === si);
     const imgs = st.renders && st.status === 'done' && n;
@@ -356,9 +356,8 @@ function traceHTML(l, m, ref, mi) {
       ${st.picks ? `<ul class="trace__picks">${st.picks.map(([mark, id, name, why]) => `<li class="pick pick--${mark}">${id ? `<i class="sw" style="background-image:url(${swatchURL(id, 32)})"></i>` : '<i class="sw sw--none"></i>'}<span><b>${esc(name)}</b><em>${pickMark[mark]}</em><small>${esc(why)}</small></span></li>`).join('')}</ul><p class="trace__note">取舍理由由 Agent 给出</p>` : ''}
       ${st.renders && (st.status !== 'done' || n) ? `<div class="trace__renders">${st.renders.map(f => imgs ? `<img data-render="${f}" data-ver="${l.id}:${ref}:${n}" data-w="192" data-h="128" alt="${villa.floors.find(x => x.id === f).name}效果图">` : '<span class="trace__ph"></span>').join('')}</div>` : ''}
       ${st.status === 'now' && st.kind === 'understand' ? '<p class="trace__note">理解得不对？随时点「停止」，补充后再发。</p>' : ''}</div>`;
-    const tool = detail && st.status !== 'todo' ? `<small class="trace__tool"><span class="mono">${st.tool}</span>${st.status === 'now' ? ' · 进行中' : ` · ${sec(st.ms)}`}</small>` : '';
     const head = `<b>${st.title}</b><span>${esc(st.sum)}</span>`;
-    return `<li class="trace__step is-${st.status}">${st.status === 'todo' ? `<div class="trace__head">${head}</div>` : `<button type="button" class="trace__head" data-act="step-focus" data-v="${ref}:${mi}:${si}"${n ? ` title="在画面中查看 v${n} 的这一步"` : ''}>${head}</button>`}${tool}${body}</li>`;
+    return `<li class="trace__step is-${st.status}">${st.status === 'todo' ? `<div class="trace__head">${head}</div>` : `<button type="button" class="trace__head" data-act="step-focus" data-v="${ref}:${mi}:${si}"${n ? ` title="在画面中查看 v${n} 的这一步"` : ''}>${head}</button>`}${body}</li>`;
   }).join('');
   const calls = m.trace.filter(st => st.status !== 'todo').length;
   const now = m.trace.find(st => st.status === 'now'), failAt = m.trace.findIndex(st => st.status === 'fail'), stopAt = m.trace.findIndex(st => st.status === 'stopped');
@@ -367,8 +366,49 @@ function traceHTML(l, m, ref, mi) {
     : failAt >= 0 ? `<b>设计过程</b><span>第 ${failAt + 1} 步未通过 · ${esc(m.trace[failAt].sum)}</span>`
       : stopAt >= 0 ? `<b>设计过程</b><span>在第 ${stopAt + 1} 步停止</span>` : `<b>设计过程</b><span>${m.trace.length} 步 · ${sec(total)}</span>`;
   return `<div class="run run--${state}${open ? ' is-open' : ''}"><button type="button" class="run__head" data-act="trace-toggle" data-v="${ref}:${mi}" aria-expanded="${open}">${dots(state)}${head}${n ? `<em class="ver-tag">v${n}</em>` : ''}${icon('down', 14)}</button>
-    <div class="run__wrap"><div class="run__inner"><ol class="trace">${steps}</ol>${finished && !n ? '<p class="trace__note">这一轮没有改动方案，不能在画面中回看。</p>' : ''}<button type="button" class="trace__toggle" data-act="trace-detail">${detail ? `收起处理详情 · ${calls} 次工具调用 · ${sec(total)}` : '处理详情'}</button></div></div></div>`;
+    <div class="run__wrap"><div class="run__inner"><ol class="trace">${steps}</ol>${finished && !n ? '<p class="trace__note">这一轮没有改动方案，不能在画面中回看。</p>' : ''}</div></div></div>`;
 }
+// ---------- 处理详情（K06-8 修订）：一轮的调用时间线，从答复顶部的「处理详情」打开右侧抽屉，不再挂在设计过程底部。
+// 普通成员：只看时间线（名称、起止、耗时），不能展开；企业管理员：每条可展开，看发给模型的消息、模型返回、工具输入输出；
+// 平台支持：另外能看系统指令与模型版本，查看记入访问记录。原型里的调用内容是示意。
+const json = v => esc(JSON.stringify(v, null, 2));
+const callStatus = {ok: '成功', rejected: '被拒', failed: '失败'};
+function callsOf(l, msgs, mi) {
+  const m = msgs[mi], ask = msgs[turnOf(msgs, mi)]?.text || '', steps = m.trace.filter(st => st.status === 'done' || st.status === 'fail');
+  const lead = {title: l.title, finishes: ['一层客厅地面', '一层餐厅地面', '客厅背景墙'].map(name => ({name, requested: true})), softStyles: softStyles.map(s => s.name)};
+  const recs = [], sent = [{role: 'user', content: {lead, baseScheme: '方案 A', memory: '- (1) 客户不喜欢太亮的金色 · 第 1 轮', userMessage: ask}}];
+  let t = 0, seq = 0;
+  const model = (ms, out) => { const tokens = 4200 + sent.length * 900; recs.push({seq: ++seq, kind: 'model', t, ms, status: 'ok', messages: sent.slice(), out, usage: `输入 ${tokens.toLocaleString()} · 输出 ${(180 + seq * 40)} tokens · ¥${(tokens / 100000 * 2.4).toFixed(2)}`}); t += ms; };
+  steps.forEach((st, i) => {
+    const input = st.facets?.length ? {finishIds: st.facets, summary: st.sum} : {summary: st.sum};
+    model(1300 + (i * 37 % 5) * 220, {toolCalls: [{name: st.tool, input}]});
+    const output = st.fail ? {error: st.sum, alternatives: (st.picks || []).filter(p => p[0] === 'alt').map(p => p[2])} : st.picks ? {chosen: st.picks.filter(p => p[0] === 'ok').map(p => p[2])} : st.rows ? Object.fromEntries(st.rows) : {ok: true};
+    recs.push({seq: ++seq, kind: 'tool', name: st.tool, modelSeq: seq - 1, t, ms: st.ms, status: st.fail ? 'rejected' : 'ok', input, output, note: st.fail ? st.sum : null}); t += st.ms;
+    sent.push({role: 'assistant', toolCall: st.tool}, {role: 'tool', name: st.tool, result: output});
+  });
+  if (m.text) model(2100, {text: m.text});
+  return {recs, total: t};
+}
+function traceDrawer(l, ref, mi) {
+  const c = convById(l.agent, ref), m = c.messages[mi], role = state.role, open = uiOf(l).callOpen;
+  const turn = c.messages.slice(0, mi).filter(x => x.role === 'user').length, {recs, total} = callsOf(l, c.messages, mi);
+  const block = (label, v) => `<details class="calls__block"><summary><span>${label}</span><small class="num">${JSON.stringify(v).length.toLocaleString()} 字符</small><button type="button" class="text-link" data-act="toast" data-v="已复制">复制</button></summary><pre>${typeof v === 'string' ? esc(v) : json(v)}</pre></details>`;
+  const rows = recs.map(r => {
+    const name = r.kind === 'model' ? '<b>模型调用</b>' : `<code>${r.name}</code>`, bar = `<i style="left:${r.t / total * 100}%;width:${Math.max(.6, r.ms / total * 100)}%"></i>`;
+    const line = `<span class="tl__name">${name}</span><span class="tl__track">${bar}</span><span class="tl__time num">${r.status === 'ok' ? sec(r.ms) : callStatus[r.status]}</span>`;
+    const cls = `tl__row tl__row--${r.kind} is-${r.status}`;
+    if (role === 'member') return `<li class="${cls}"><div class="tl__line">${line}</div></li>`;
+    const detail = r.kind === 'model' ? `<p class="calls__meta">${esc(m.model)} · ${r.usage}</p>${role === 'support' ? block('指令', '你是 Hestia 企业工作台的设计助手，为一条客户线索出整体方案：石材铺贴 + 软装风格。……（系统指令全文）') : ''}${block('发送的消息', r.messages)}${block('可用工具', ['understand', 'search_stones', 'choose_stones', 'set_tiling', 'set_soft_style', 'check_scheme', 'remember', 'forget'])}${block('模型返回', r.out)}${role === 'support' ? block('模型配置与版本', {model: 'gpt-6.2-sol', configurationId: 'cfg-7', instructionsVersion: 'enterprise-loop-3', toolContractVersion: 'lead-tools-2', timeoutMs: 120000, maxOutputTokens: 4096}) : ''}`
+      : `<p class="calls__meta">来自第 ${r.modelSeq} 次调用 · call_${r.seq}${r.modelSeq}a</p>${r.note ? `<p class="calls__note">${esc(r.note)}</p>` : ''}${block('输入', r.input)}${block('输出', r.output)}`;
+    return `<li class="${cls}"><details${open === r.seq ? ' open' : ''}><summary class="tl__line">${line}</summary><div class="tl__detail">${detail}</div></details></li>`;
+  }).join('');
+  const models = recs.filter(r => r.kind === 'model').length;
+  openDrawer(`<header class="drawer__head"><div><b>处理详情 · 第 ${turn} 轮</b><p class="muted small">${models} 次模型调用 · ${recs.length - models} 次工具调用 · ${sec(total)}</p></div><button class="icon-btn" data-act="close" aria-label="关闭处理详情">${icon('close', 16)}</button></header>
+    <div class="drawer__body">${role === 'support' ? '<p class="muted small">平台支持 · 只读 · 本次查看已记入访问记录</p>' : ''}<ol class="tl">${rows}</ol></div>`);
+  const visit = readonly() && state.visits[0]?.live ? state.visits[0] : null, page = `处理详情 · 第 ${turn} 轮`;
+  if (visit && !visit.pages.includes(page)) visit.pages.push(page);
+}
+
 // 思考中的点阵：3×3，运行时斜向波动，结束后静止
 const dots = kind => `<span class="dots dots--${kind}" aria-hidden="true">${'<i></i>'.repeat(9)}</span>`;
 const adoptedText = (work, n) => n && work?.adopted && work.adopted.n === n ? ` · 已采用为方案 ${work.adopted.scheme}` : '';
@@ -383,7 +423,7 @@ function msgHTML(l, m, ctx) {
   if (m.role === 'sys') return `<p class="msg msg--sys">${esc(m.text)}</p>`;
   const work = convById(l.agent, ctx.ref)?.work, n = m.result?.n, v = n && work?.versions[n - 1], busy = l.agent.status === 'running';
   const acts = ctx.live && v && !busy ? `<div class="msg__acts">${Btn(`查看 v${n}`, {kind: 'secondary', sm: true, act: 'ver', v: n})}${v.base ? Btn(`和${v.baseLabel}对比`, {kind: 'secondary', sm: true, act: 'cmp-from', v: n}) : ''}${work.adopted?.n === n ? '' : Btn(`采用 v${n}`, {kind: 'secondary', sm: true, act: 'confirm', k: 'adopt', v: `${l.id}:${n}`})}</div>` : '';
-  return `<div class="msg msg--ai${m.trace ? ' msg--run' : ''}${ctx.target ? ' msg--target' : ''}">${m.model ? `<small class="msg__by">${esc(m.model)}</small>` : ''}${m.trace ? traceHTML(l, m, ctx.ref, ctx.mi) : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.issues ? `<ul class="msg__issues">${m.issues.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}${m.failed ? errHTML : m.model && metaText(m, n, work) ? `<small class="msg__meta">${metaText(m, n, work)}</small>` : ''}${acts}${ctx.live && m.fallback ? Btn('打开预先出好的演示方案', {kind: 'secondary', sm: true, act: 'agent-fallback', v: l.id}) : ''}</div>`;
+  return `<div class="msg msg--ai${m.trace ? ' msg--run' : ''}${ctx.target ? ' msg--target' : ''}">${m.model ? `<div class="msg__by"><small>${esc(m.model)}</small>${m.trace && !m.trace.some(st => st.status === 'now') ? `<button type="button" class="msg__trace" data-act="trace-open" data-v="${ctx.ref}:${ctx.mi}">处理详情</button>` : ''}</div>` : ''}${m.trace ? traceHTML(l, m, ctx.ref, ctx.mi) : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.issues ? `<ul class="msg__issues">${m.issues.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}${m.failed ? errHTML : m.model && metaText(m, n, work) ? `<small class="msg__meta">${metaText(m, n, work)}</small>` : ''}${acts}${ctx.live && m.fallback ? Btn('打开预先出好的演示方案', {kind: 'secondary', sm: true, act: 'agent-fallback', v: l.id}) : ''}</div>`;
 }
 // 用户消息与其后的回复是同一轮：追溯定位时两条一起高亮
 const turnOf = (msgs, mi) => { let u = mi; while (u > 0 && msgs[u].role !== 'user') u--; return u; };
@@ -603,7 +643,8 @@ function SettingsAccessScreen() {
 
 // ---------- 弹层 ----------
 const modal = () => document.querySelector('#modal');
-function openModal(html) { const m = modal(); m.innerHTML = `<div class="modal-body" tabindex="-1">${html}</div>`; if (!m.open) m.showModal(); m.querySelector('.modal-body').focus(); }
+function openModal(html) { const m = modal(); m.className = 'modal'; m.innerHTML = `<div class="modal-body" tabindex="-1">${html}</div>`; if (!m.open) m.showModal(); m.querySelector('.modal-body').focus(); }
+function openDrawer(html) { const m = modal(); m.className = 'modal modal--drawer'; m.innerHTML = html; if (!m.open) m.showModal(); m.querySelector('.drawer__body')?.focus(); }
 const closeModal = () => { if (modal().open) modal().close(); };
 function shareModal(id, mode = 'phone', days = 30) {
   openModal(`<h2>分享给客户</h2><p>分享链接只能预览。客户要调整和确认，需要用手机号登录并按下面的方式绑定。</p>
@@ -703,7 +744,10 @@ const R = {
   'run-done-open': ['设计过程', '完成 · 展开全部步骤', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].expanded = true; state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
   'run-review': ['设计过程', '完成后回看某一步（校验）', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].expanded = true; const st = l.agent.messages[1].trace[5];
     l.agent.focus = {floor: st.floor, facets: st.facets, marker: st.marker, title: st.title, sum: st.sum}; state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
-  'run-detail': ['设计过程', '处理详情 · 工具与耗时', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].expanded = true; state.ui.L1 = {scheme: 'W', agent: true, detail: true}; go('/lead/L1'); }],
+  'run-detail': ['处理详情', '企业管理员 · 展开看消息与返回', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true, callOpen: 1}; go('/lead/L1'); setTimeout(() => traceDrawer(l, 'C9', 1), 250); }],
+  'run-detail-member': ['处理详情', '普通成员 · 只看时间线', () => { reset(); state.role = 'member'; const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); setTimeout(() => traceDrawer(l, 'C9', 1), 250); }],
+  'run-detail-support': ['处理详情', '平台支持 · 含系统指令与版本', () => { reset(); enterSupport(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true, callOpen: 1}; go('/lead/L1'); setTimeout(() => traceDrawer(l, 'C9', 1), 250); }],
+  'run-detail-rejected': ['处理详情', '企业管理员 · 被拒的工具调用', () => { reset(); const l = leadById('L1'); l.agent = {status: 'idle', convId: 'C9', startedAt: Date.now() - 5 * 60e3, messages: [{role: 'user', text: prompts[2]}, completedRun(prompts[2], l.schemes[0]).msg]}; state.ui.L1 = {agent: true, callOpen: 4}; go('/lead/L1'); setTimeout(() => traceDrawer(l, 'C9', 1), 250); }],
   'run-stopped': ['设计过程', '中途停止', () => { reset(); const l = leadById('L1'); const {msg} = completedRun(prompts[0], l.schemes[0]);
     l.agent = {status: 'idle', messages: [{role: 'user', text: prompts[0]}, {...msg, text: undefined, diff: undefined, view: false, trace: msg.trace.map((x, j) => stepFor(x, j < 3 ? 'done' : j === 3 ? 'stopped' : 'todo'))}, {role: 'sys', text: '已停止：这一轮的候选没有保存，空间和已有方案没有改变'}]}; state.ui.L1 = {agent: true}; go('/lead/L1'); }],
   'agent-newchat': ['历史对话', '开始新对话 · 确认', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); setTimeout(() => newChatModal(l), 250); }],
@@ -829,7 +873,7 @@ const actions = {
   // 展开 / 收起设计过程：直接切换类名，让过渡在原有节点上进行（不整页重绘）
   'trace-toggle': el => { const [ref, mi] = el.dataset.v.split(':'), m = convById(current().agent, ref).messages[+mi]; m.expanded = !m.expanded;
     el.closest?.('.run')?.classList.toggle('is-open', m.expanded); el.setAttribute?.('aria-expanded', String(m.expanded)); return false; },
-  'trace-detail': () => { const u = uiOf(current()); u.detail = !u.detail; },
+  'trace-open': el => { const [ref, mi] = el.dataset.v.split(':'); traceDrawer(current(), ref, +mi); return false; },
   'agent-fallback': el => { const l = leadById(el.dataset.v), A = l.agent, base = l.schemes?.[0] || null, {scheme} = completedRun(prompts[0], base), title = '雅致新中式（预先生成）';
     const work = A.work || {title, versions: [], adopted: null}, r = recordVersion(work, {...scheme, title}, base, A.messages.length);
     l.agent = {...A, status: 'idle', forceNoModel: true, work, messages: [...A.messages.map(m => ({...m, fallback: false})), {role: 'ai', text: `已打开预先出好的演示方案（演示数据，非本次生成），作为 v${r.n || r.same} 放在画面里。`, ...(r.n ? {result: {n: r.n}} : {})}]};

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { and, eq, sql } from 'drizzle-orm';
-import { DomainError, idSchema, spatialStateSchema } from '../../contracts/src/project';
-import { effectiveLevels, levelOf } from '../../contracts/src/building';
+import { DomainError, idSchema, spatialStateSchema, type SpatialState } from '../../contracts/src/project';
+import { effectiveLevels } from '../../contracts/src/building';
+import { finishRoom, roomLabels, roomRule } from '../../finishes/src/convention';
 import type { StoneSpec } from '../../contracts/src/finishes';
 import type { SoftStyleReference } from '../../contracts/src/soft-styles';
 import { publishSchemeSchema } from '../../contracts/src/agent-schemes';
@@ -26,13 +27,28 @@ const notFound = () => new DomainError('NOT_FOUND', '方案需求不存在。', 
 export type LeadContext = {
   requestId: string; title: string; note: string | null; preferences: RequestRow['preferences'];
   levels: { id: string; name: string }[];
-  rooms: { id: string; name: string | null; levelId: string | null }[];
-  finishes: { id: string; name: string; kind: 'floor' | 'wall' | 'stair'; level: string | null; requested: boolean }[];
+  /** Every room with its finishes (饰面约定, ADR-0026), then stairs and anything not in a room under 「楼梯与其他」. */
+  spaces: LeadSpace[];
   stones: { id: string; name: string; surface: StoneSpec['surface']; lengthMm: [number, number]; widthMm: [number, number] }[];
   softStyles: { id: string; name: string; line: string }[];
   schemes: { name: string; summary: string; softStyle: string | null; pendingReview: boolean }[];
 };
 const mm = (metres: number) => Math.round(metres * 1000);
+/** One room for the model: its finishes by part (「地面」「北墙 1」), the customer's requested ones marked, role tags from the furniture. */
+export type LeadSpace = { room: string; outdoor?: true; finishes: { id: string; part: string; requested?: true; roles?: string[] }[] };
+
+/** The space as the model reads it, grouped by room so a hundred-odd finishes stay compact. A room with no finishes is listed empty. */
+export function leadSpaces(facts: SpatialState['fixedFacts'], layout: SpatialState['currentLayout']['objects'], requested: Set<string>): LeadSpace[] {
+  const { labels } = roomLabels(facts), views = new Map(requestFinishes(facts, (facts.finishes ?? []).map(f => f.id), layout).map(view => [view.id, view]));
+  const spaces = new Map<string, LeadSpace>(facts.rooms.map(room => [room.id, { room: labels.get(room.id)!, ...roomRule(room.name).outdoor ? { outdoor: true as const } : {}, finishes: [] }]));
+  const other: LeadSpace = { room: '楼梯与其他', finishes: [] };
+  for (const finish of facts.finishes ?? []) {
+    const view = views.get(finish.id)!, roomId = finishRoom(facts, finish), space = (roomId && spaces.get(roomId)) || other;
+    const part = space !== other && view.name.startsWith(space.room) ? view.name.slice(space.room.length) || view.name : view.name;
+    space.finishes.push({ id: finish.id, part, ...requested.has(finish.id) ? { requested: true as const } : {}, ...view.roles ? { roles: view.roles } : {} });
+  }
+  return [...spaces.values(), ...other.finishes.length ? [other] : []];
+}
 
 /** Null when the project is not a lead's space (personal projects keep the existing tools only). */
 export async function leadContext(client: Pool | PoolClient, projectId: string): Promise<LeadContext | null> {
@@ -40,7 +56,7 @@ export async function leadContext(client: Pool | PoolClient, projectId: string):
   const [row] = await tx.select(requestColumns).from(finishRequests).where(eq(finishRequests.projectId, projectId)) as RequestRow[];
   if (!row) return null;
   const [project] = await tx.select({ name: projects.name, snapshot: projects.snapshot }).from(projects).where(eq(projects.id, projectId));
-  const facts = spatialStateSchema.parse(project.snapshot).fixedFacts, levels = effectiveLevels(facts);
+  const state = spatialStateSchema.parse(project.snapshot), facts = state.fixedFacts, levels = effectiveLevels(facts);
   const levelNames = new Map((facts.levels ?? []).map((level, index) => [level.id, level.name ?? `${index + 1} 层`]));
   const requested = new Set(row.finish_ids);
   const [stones, styles, schemes] = await Promise.all([workspaceStones(client, row.workspace_id), workspaceSoftStyles(client, row.workspace_id),
@@ -49,9 +65,7 @@ export async function leadContext(client: Pool | PoolClient, projectId: string):
   return {
     requestId: row.id, title: project.name, note: row.note, preferences: row.preferences,
     levels: levels.map((level, index) => ({ id: level.id, name: levelNames.get(level.id) ?? `${index + 1} 层` })),
-    rooms: facts.rooms.map(room => ({ id: room.id, name: room.name ?? null, levelId: facts.levels?.length ? levelOf(room, levels) ?? null : null })),
-    finishes: requestFinishes(facts, (facts.finishes ?? []).map(finish => finish.id))
-      .map(finish => ({ id: finish.id, name: finish.name, kind: finish.kind, level: finish.levelName, requested: requested.has(finish.id) })),
+    spaces: leadSpaces(facts, state.currentLayout.objects, requested),
     stones: stones.map(stone => ({ id: stone.id, name: stone.name, surface: stone.surface,
       lengthMm: [mm(stone.sizes.length.min), mm(stone.sizes.length.max)], widthMm: [mm(stone.sizes.width.min), mm(stone.sizes.width.max)] })),
     softStyles: styles.map(style => ({ id: style.id, name: style.name, line: style.line })),

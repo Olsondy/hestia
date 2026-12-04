@@ -62,7 +62,7 @@ test('the whole check needs tiling and a soft style; the draft folds into one pr
 });
 
 test('each model call carries, in order: lead data, base scheme, recent turns and this message, then this turn\'s tool calls and results', () => {
-  const lead = { requestId: 'r', title: '线索', note: null, preferences: { style: '喜欢深色背景墙' }, levels: [], rooms: [], finishes: [], softStyles: [], schemes: [],
+  const lead = { requestId: 'r', title: '线索', note: null, preferences: { style: '喜欢深色背景墙' }, levels: [], spaces: [], softStyles: [], schemes: [],
     stones: [{ id: 's', name: '石', surface: 'polished', lengthMm: [600, 1200], widthMm: [600, 1200] }] } as unknown as LeadContext;
   const memory = memoryMarkdown([{ id: 'abcdef12-0000-4000-8000-000000000000', text: '客户不要深色石材', sourceTurn: 1 }]);
   const prompt = leadPrompt({ lead, baseScheme: null, memory, recentTurns: [{ turn: 1, message: '之前', reply: '好', status: 'completed', outcome: 'answer' }], currentTurn: 2, userMessage: '这轮' });

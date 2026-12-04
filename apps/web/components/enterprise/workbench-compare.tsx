@@ -81,7 +81,7 @@ export function CompareBar({ options, leftKey, rightLabel, onPick, onExit }: { o
 
 /** The difference card: finishes that differ highlighted on the plan, the first differences listed. */
 export function compareFocus(lead: LeadView, left: FinishSchemeView, right: FinishSchemeView, leftLabel: string, rightLabel: string): Focus {
-  const name = (id: string) => lead.finishes.find(f => f.id === id)?.name ?? id;
+  const name = (id: string) => (lead.spaceFinishes ?? lead.finishes).find(f => f.id === id)?.name ?? id;
   const diff = schemeDifference(name, { design: left.surfaceDesign, softStyle: left.softStyle?.name ?? null }, { design: right.surfaceDesign, softStyle: right.softStyle?.name ?? null });
   const lines = differenceLines(diff);
   return { finishIds: diff.finishes.map(f => f.finishId), title: `${leftLabel} → ${rightLabel} 的差别`, live: false, kicker: '对比 · 高亮有差别的饰面',

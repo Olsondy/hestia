@@ -15,8 +15,6 @@ export const demoVillaFinishes: Finish[] = [
   { id: 'finish-f1-stair', kind: 'stair', name: '一层至二层楼梯踏面', stairId: 'demo-villa-f1-stair-32', risers: true },
   { id: 'finish-f2-stair', kind: 'stair', name: '二层至三层楼梯踏面', stairId: 'demo-villa-f2-stair-1', risers: true },
 ];
-/** Rooms without a floor of their own: the living and dining floors above split 「餐厅 · 客厅」; 「挑空」 is a void. Every other room gets one. */
-export const demoVillaUntiledRooms = ['demo-villa-f1-room-2', 'demo-villa-f2-room-8'];
 /** What a customer's demo request covers unless they choose: the demo finishes the example design tiles. */
 export const demoVillaSuggestedFinishIds = ['finish-f1-living-floor', 'finish-f1-dining-floor', 'finish-f1-hall-floor', 'finish-f1-tv-wall', 'finish-f1-stair'];
 

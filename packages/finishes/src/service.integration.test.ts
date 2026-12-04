@@ -11,6 +11,8 @@ import type { CandidateCommand, CandidateView } from '../../contracts/src/candid
 import type { Tiling } from '../../contracts/src/finishes';
 import { addStones, retireStone } from './catalog';
 import { demoStones } from './demo-stones';
+import { upgradeFinishConventions } from './upgrade';
+import { FINISH_CONVENTION_VERSION } from './convention';
 
 const email = `finishes-${randomUUID()}@example.test`, password = randomUUID(), op = () => randomUUID();
 let owner: Principal, user: BrowserUser, invitationId: string, workspaceId: string;
@@ -107,4 +109,33 @@ test('retired catalog versions cannot be newly chosen, block changed tilings, an
   } finally {
     await pool.query("UPDATE workspace_stones SET status='active' WHERE workspace_id=$1", [workspaceId]);
   }
+});
+
+test('饰面约定 top-up: an older demo space gets walls and storey names, keeps its revision, and is left alone on a second run', async () => {
+  const project = await createVilla();
+  const { rows: [{ snapshot, revision }] } = await pool.query('SELECT snapshot, revision FROM projects WHERE id=$1', [project.id]);
+  // As stored before the convention: the five hand-made demo finishes, an old-style derived floor, no version.
+  const old = { ...snapshot, fixedFacts: { ...snapshot.fixedFacts, finishConvention: undefined,
+    finishes: [...snapshot.fixedFacts.finishes.filter((f: { id: string }) => !/^finish-(floor|wall|stair)-/.test(f.id)),
+      { id: 'finish-floor-demo-villa-f1-room-6', kind: 'floor', name: '老人房地面', roomId: 'demo-villa-f1-room-6' }] } };
+  await pool.query('UPDATE projects SET snapshot=$2 WHERE id=$1', [project.id, JSON.stringify(old)]);
+  await pool.query('UPDATE project_revisions SET snapshot=$2 WHERE project_id=$1', [project.id, JSON.stringify(old)]);
+  const client = await pool.connect();
+  try {
+    const first = await upgradeFinishConventions(client);
+    assert.ok(first.projects.upgraded >= 1 && first.revisions.upgraded >= 1, JSON.stringify(first));
+    const { rows: [after] } = await pool.query('SELECT snapshot, revision FROM projects WHERE id=$1', [project.id]);
+    const finishes = after.snapshot.fixedFacts.finishes as { id: string; name: string; kind: string }[];
+    assert.equal(after.revision, revision, 'the revision is not bumped');
+    assert.equal(after.snapshot.fixedFacts.finishConvention, FINISH_CONVENTION_VERSION);
+    assert.equal(finishes.find(f => f.id === 'finish-floor-demo-villa-f1-room-6')!.name, '一层老人房地面', 'the derived floor is renamed in place');
+    assert.ok(finishes.some(f => f.name === '一层老人房南墙') && finishes.some(f => f.id === 'finish-f1-tv-wall'));
+    const { rows: [revisionRow] } = await pool.query('SELECT snapshot FROM project_revisions WHERE project_id=$1 ORDER BY revision DESC LIMIT 1', [project.id]);
+    assert.equal(revisionRow.snapshot.fixedFacts.finishConvention, FINISH_CONVENTION_VERSION, 'revisions are topped up too');
+    const again = await pool.query(`SELECT count(*)::int AS n FROM projects WHERE id=$1 AND coalesce((snapshot->'fixedFacts'->>'finishConvention')::int, 0) < $2`, [project.id, FINISH_CONVENTION_VERSION]);
+    assert.equal(again.rows[0].n, 0);
+    const second = await upgradeFinishConventions(client);
+    assert.equal(second.projects.upgraded, 0, 'nothing left to do');
+    assert.ok((await getProject(owner, project.id)).scene.finishes!.length > 100, 'the space still reads');
+  } finally { client.release(); }
 });

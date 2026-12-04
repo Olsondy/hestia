@@ -130,6 +130,8 @@ textarea.input{height:auto;padding:9px 12px;line-height:1.6;resize:none;font-siz
 .sect:first-child{margin-top:0}
 .sect__title{font:var(--t-section);margin-bottom:6px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .sect__title small{font:var(--t-small);color:var(--c-ink-2)}
+.kv-group+.kv-group{margin-top:10px}
+.kv-group__room{font:var(--t-small);font-weight:500;color:var(--c-ink-2);margin-bottom:2px}
 .kv{display:grid;gap:1px;padding:5px 0;font-size:13px;line-height:1.6}
 .kv>span{font:var(--t-small);color:var(--c-ink-2)}
 .kv b{font-weight:400}

@@ -39,6 +39,8 @@
 
 表结构的来源是 `packages/persistence/src/schema/`（按领域拆分）。改结构的流程：编辑 schema → `pnpm db:generate` → 检查生成的 SQL → `pnpm db:migrate` → `pnpm test:db`，然后把 `packages/persistence/drizzle/` 下新增的 SQL 和 `meta/` 一起提交。`pnpm db:migrate` 先执行冻结的旧迁移链 `packages/persistence/migrations/`（0001–0029），再执行 Drizzle 迁移；Drizzle 的 `0000_baseline` 是空操作。决定与已知限制见 [ADR-0009](decisions/0009-drizzle-schema-and-migrations.md)。
 
+`pnpm db:migrate` 跑完 SQL 迁移后，还会执行一步 SQL 表达不了的数据补齐：按饰面约定（ADR-0026）给饰面版本低于当前版本的空间补齐饰面。这一步幂等，只增不删，不改修订号，版本记在空间数据里（`fixedFacts.finishConvention`）；代码在 `packages/finishes/src/upgrade.ts`。改了约定规则就提高 `FINISH_CONVENTION_VERSION`。
+
 ## 当前完成度
 
 - T03 已通过两套合成场景的交互、稳定 ID、增量更新、镜头保持及关闭页面后的独立出图；见 [报告](validation/T03-rendering.md)。

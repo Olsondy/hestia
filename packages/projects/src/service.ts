@@ -10,6 +10,7 @@ import { createProjectSchema, renameProjectSchema, idSchema, spatialStateSchema,
   type SpatialState, type ProjectView, type ProjectSummary } from '../../contracts/src/project';
 
 import { demoVillaScene } from '../../finishes/src/demo-villa-scene';
+import { applyFinishConvention } from '../../finishes/src/convention';
 import { furnish } from '../../soft-styles/src/furnish';
 import { defaultDemoStyle } from '../../soft-styles/src/demo-styles';
 import { actingWorkspace } from '../../workspaces/src/service';
@@ -31,11 +32,12 @@ function initialState(template: 'empty' | 'courtyard' | 'angled' | 'demo-villa')
   return stateFromScene(scene);
 }
 /** Initial project state from a scene. `scale` defaults to synthetic for synthetic scenes and missing otherwise. */
+/** A space from a scene. A scene that carries finishes (even none) gets the 饰面约定 applied (ADR-0026). */
 export function stateFromScene(scene: SceneSnapshot, scale?: SpatialState['scale']): SpatialState {
-  const factsId = randomUUID();
+  const factsId = randomUUID(), finishes = scene.finishes ? applyFinishConvention(scene) : null;
   return spatialStateSchema.parse({ version: 1, synthetic: scene.synthetic, scale: scale ?? (scene.synthetic ? 'synthetic' : 'missing'),
     ...(scene.surfaceDesign ? { surfaceDesign: scene.surfaceDesign } : {}),
-    fixedFacts: { id: factsId, revision: 1, rooms: scene.rooms, walls: scene.walls, ...buildingFacts(scene), ...(scene.finishes ? { finishes: scene.finishes } : {}),
+    fixedFacts: { id: factsId, revision: 1, rooms: scene.rooms, walls: scene.walls, ...buildingFacts(scene), ...(finishes ? { finishes: finishes.finishes, finishConvention: finishes.finishConvention } : {}),
       objects: scene.objects.filter(o => o.kind === 'fixed'),
       openingClearances: scene.synthetic ? scene.walls.flatMap(w => w.openings.filter(o => o.sill === 0).map(o => ({ openingId: o.id, kind: 'swing' as const, hinge: 'start' as const, side: 1 as const, angle: Math.PI / 2 }))) : [] },
     currentLayout: { id: randomUUID(), revision: 1, fixedFactsId: factsId, fixedFactsRevision: 1, objects: scene.objects.filter(o => o.kind === 'furniture') },

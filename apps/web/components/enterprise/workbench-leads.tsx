@@ -238,7 +238,7 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
   const catalog = useQuery({ queryKey: ['catalog', slug], queryFn: () => get<{ catalog: ClientCatalogView }>(`/api/client/${encodeURIComponent(slug)}/catalog`).then(r => r.catalog), staleTime: 5 * 60_000 });
   const [process, setProcess] = useState<Process>({ running: false, step: null, count: 0 });
   const [focus, setFocus] = useState<Focus | null>(null), [following, setFollowing] = useState(true);
-  const levelOfFinish = (id: string | undefined) => lead.finishes.find(f => f.id === id)?.levelId ?? '';
+  const levelOfFinish = (id: string | undefined) => (lead.spaceFinishes ?? lead.finishes).find(f => f.id === id)?.levelId ?? '';
   useEffect(() => { if (process.running) setFollowing(true); else setFocus(current => current?.live ? null : current); }, [process.running]);
   useEffect(() => {
     const step = process.step;
@@ -379,7 +379,11 @@ function SchemeTab({ lead, list, scheme, latestN, onPick, level, levelName, onTr
     : lead.status === 'conversion_failed' ? `图纸没能自动识别：${lead.conversionError ?? ''}客户可以重新上传，或交给企业整理。`
       : lead.status === 'converting' ? '图纸正在自动识别。' : lead.status === 'awaiting_drawing' ? '客户还没有上传图纸。' : '还没有方案。可以打开 Agent 助手，让它在企业目录内出整体方案。'}</p>;
   const confirmedId = lead.confirmation?.schemeId;
-  const here = lead.finishes.filter(f => (f.levelId ?? '') === level), soft = scheme.softStyle;
+  // ADR-0026: what the customer asked for plus whatever this scheme or version tiles, grouped by room on this storey.
+  const tiled = new Set([...lead.finishIds, ...scheme.surfaceDesign.tilings.map(t => t.finishId)]), soft = scheme.softStyle;
+  const here = (lead.spaceFinishes ?? lead.finishes).filter(f => (f.levelId ?? '') === level && tiled.has(f.id));
+  const rooms = [...new Map(here.map(f => [f.room ?? '', here.filter(x => (x.room ?? '') === (f.room ?? ''))])).entries()];
+  const partOf = (f: (typeof here)[number]) => `${f.room && f.name.startsWith(f.room) ? f.name.slice(f.room.length) || f.name : f.name}${f.roles?.length ? `（${f.roles.join('、')}）` : ''}`;
   return <>
     <ul className="schemes">{list.map(item => <li key={item.id}><button className={`scheme${item.version ? ' scheme--cand' : ''}`} aria-pressed={item.id === scheme.id} onClick={() => onPick(item.id)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -392,7 +396,9 @@ function SchemeTab({ lead, list, scheme, latestN, onPick, level, levelName, onTr
       <span>来自 Agent 对话 · {new Date(scheme.agentOrigin.at).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })}</span>
       <button type="button" className="text-link" onClick={() => onTrace(scheme.agentOrigin!)}>查看对话</button></p>}
     <section className="sect" style={{ marginTop: 22 }}><h3 className="sect__title">{levelName}硬装<small>{scheme.version ? `工作方案 v${scheme.version.n}` : `方案 ${labelOf(scheme)}`} · 示意素材</small></h3>
-      {here.length ? here.map(finish => <div key={finish.id} className="kv"><span>{finish.name}</span><b>{finishLine(scheme, finish)}</b></div>)
+      {here.length ? rooms.map(([room, finishes]) => <div key={room} className="kv-group">
+        {rooms.length > 1 && <h4 className="kv-group__room">{room.replace(levelName, '') || '楼梯与其他'}</h4>}
+        {finishes.map(finish => <div key={finish.id} className="kv"><span>{rooms.length > 1 ? partOf(finish) : finish.name}</span><b>{finishLine(scheme, finish)}</b></div>)}</div>)
         : <p className="muted small">本层没有铺贴饰面</p>}</section>
     {soft && <section className="sect"><h3 className="sect__title">软装 · {soft.name}</h3><p className="muted small">{soft.line}</p>
       <div className="palette">{soft.palette.map(color => <i key={color} style={{ background: color }}/>)}</div>

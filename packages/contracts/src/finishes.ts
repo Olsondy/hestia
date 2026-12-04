@@ -22,6 +22,8 @@ export const floorFinishSchema = z.object({
 }).strict().refine(value => !!value.roomId !== !!value.outline, { message: 'Floor finish needs exactly one of roomId or outline' });
 export const wallFinishSchema = z.object({
   id, kind: z.literal('wall'), name, wallId: id,
+  /** The room this face looks into (饰面约定, ADR-0026); absent on hand-made wall finishes. */
+  roomId: id.optional(),
   /** 1 faces the left-hand normal of a→b, (-dz, dx); -1 the other face. */
   side: z.union([z.literal(1), z.literal(-1)]),
   /** Range along the wall centreline from `a`, and height above the level floor. Defaults to the whole face. */
@@ -165,6 +167,7 @@ export function checkFinishes(input: FinishInput): FinishIssue[] {
     } else if (finish.kind === 'wall') {
       const wall = input.walls.find(item => item.id === finish.wallId);
       if (!wall) { issue('FINISH_UNKNOWN_WALL', finish.id, `Unknown wall: ${finish.wallId}`); continue; }
+      if (finish.roomId && !input.rooms.some(room => room.id === finish.roomId)) { issue('FINISH_UNKNOWN_ROOM', finish.id, `Unknown room: ${finish.roomId}`); continue; }
       const span = Math.hypot(wall.b.x - wall.a.x, wall.b.z - wall.a.z);
       const start = finish.start ?? 0, end = finish.end ?? span, bottom = finish.bottom ?? 0, top = finish.top ?? wall.height;
       if (end > span + 1e-6 || top > wall.height + 1e-6 || end - start < .01 || top - bottom < .01)

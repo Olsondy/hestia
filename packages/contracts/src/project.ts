@@ -31,6 +31,8 @@ export const spatialStateSchema = z.object({
     levels: sceneSnapshotSchema.shape.levels, rooms: sceneSnapshotSchema.shape.rooms, walls: sceneSnapshotSchema.shape.walls,
     stairs: sceneSnapshotSchema.shape.stairs, slabOpenings: sceneSnapshotSchema.shape.slabOpenings,
     finishes: sceneSnapshotSchema.shape.finishes,
+    /** 饰面约定 version the finishes were generated with (ADR-0026); absent before the convention. */
+    finishConvention: z.number().int().positive().optional(),
     objects: sceneSnapshotSchema.shape.objects,
     openingClearances: z.array(openingClearanceSchema).max(1000).default([]),
   }).strict(),

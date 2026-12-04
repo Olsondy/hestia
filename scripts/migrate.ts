@@ -4,10 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { pool } from '../packages/persistence/src/client';
+import { upgradeFinishConventions } from '../packages/finishes/src/upgrade';
+import { FINISH_CONVENTION_VERSION } from '../packages/finishes/src/convention';
 
 // Two stages on one connection under one session lock:
 // 1. the frozen legacy SQL chain (0001–0029), tracked in hestia_migrations;
 // 2. drizzle-kit migrations generated from packages/persistence/src/schema, tracked in drizzle.__drizzle_migrations.
+// 3. data steps SQL cannot express (the 饰面约定 top-up, ADR-0026), idempotent and versioned in the data itself.
 // The drizzle baseline (0000) is a no-op whose snapshot describes the state the legacy chain leaves behind.
 const legacyDirectory = new URL('../packages/persistence/migrations/', import.meta.url);
 const drizzleDirectory = fileURLToPath(new URL('../packages/persistence/drizzle/', import.meta.url));
@@ -44,6 +47,9 @@ try {
   }
   await migrate(drizzle(client), { migrationsFolder: drizzleDirectory });
   console.log('Drizzle migrations up to date');
+  const finishes = await upgradeFinishConventions(client);
+  const touched = finishes.projects.upgraded + finishes.revisions.upgraded, skipped = finishes.projects.skipped + finishes.revisions.skipped;
+  if (touched || skipped) console.log(`饰面约定 v${FINISH_CONVENTION_VERSION}: ${finishes.projects.upgraded} spaces, ${finishes.revisions.upgraded} revisions topped up${skipped ? `, ${skipped} unreadable snapshots left as they are` : ''}`);
 } finally {
   await client.query("SELECT pg_advisory_unlock(hashtext('hestia:migrations'))").catch(() => undefined);
   client.release();

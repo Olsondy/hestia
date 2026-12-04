@@ -107,7 +107,9 @@ test('a turn that changes the scheme makes v1 with a queued render; the space an
   assert.deepEqual([task.conversation!.outcome!.kind, task.conversation!.outcome!.version?.n], ['scheme_version', 1]);
   const prompt = promptOf(fake.requests.at(-3)!);
   assert.equal(prompt.baseScheme, null, 'the first turn starts from the blank space');
-  assert.ok(prompt.lead.finishes.some((f: { id: string; requested: boolean }) => f.id === 'finish-f1-living-floor' && f.requested));
+  const finishes = (prompt.lead.spaces as { room: string; finishes: { id: string; part: string; requested?: boolean; roles?: string[] }[] }[]).flatMap(s => s.finishes.map(f => ({ ...f, room: s.room })));
+  assert.ok(finishes.some(f => f.id === 'finish-f1-living-floor' && f.requested), 'the requested finishes are marked');
+  assert.ok(finishes.some(f => f.room === '一层老人房' && f.part === '南墙' && f.roles?.includes('床头背景墙')), 'walls by room and side, tagged from the furniture (ADR-0026)');
   assert.ok(!/price|单价/.test(JSON.stringify(fake.requests.at(-2)!.messages)));
   const [v1] = (await conversation()).versions;
   assert.deepEqual([v1.n, v1.base, v1.stale, v1.render?.status, v1.softStyle?.id], [1, null, false, 'queued', demoSoftStyles[0].id]);

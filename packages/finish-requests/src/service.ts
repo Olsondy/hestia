@@ -17,6 +17,7 @@ import { customerEntry, ensureCustomer } from '../../workspaces/src/customers';
 import { initialState, insertProjectInTransaction, stateFromScene } from '../../projects/src/service';
 import { workspaceStones } from '../../finishes/src/catalog';
 import { demoVillaSuggestedFinishIds } from '../../finishes/src/demo-villa';
+import { finishRoles, finishRoom, roomLabels } from '../../finishes/src/convention';
 import { stoneKey } from '../../finishes/src/plan';
 import { softStyleCatalog, workspaceSoftStyles } from '../../soft-styles/src/catalog';
 import { styledState } from '../../soft-styles/src/state';
@@ -100,8 +101,10 @@ async function rawImportStatus(client: Pick<PoolClient, 'query'>, row: RequestRo
   return (await ormOf(client).select({ status: floorplanImports.status }).from(floorplanImports).where(eq(floorplanImports.id, row.floorplan_import_id)))[0]?.status ?? null;
 }
 /** Name, kind and level of each requested finish, read from the project's fixed facts. */
-export function requestFinishes(facts: SpatialState['fixedFacts'], ids: string[]): RequestFinishView[] {
+export function requestFinishes(facts: SpatialState['fixedFacts'], ids: string[], layout: SpatialState['currentLayout']['objects'] = []): RequestFinishView[] {
   const levels = effectiveLevels(facts), named = new Map((facts.levels ?? []).map((level, index) => [level.id, level.name ?? `${index + 1} 层`]));
+  // Rooms and role tags are worked out on every read, so they follow the plan and the furniture (ADR-0026).
+  const { labels } = roomLabels(facts), roles = finishRoles(facts, [...facts.objects, ...layout]);
   return ids.flatMap(id => {
     const finish = facts.finishes?.find(item => item.id === id);
     if (!finish) return [];
@@ -109,7 +112,9 @@ export function requestFinishes(facts: SpatialState['fixedFacts'], ids: string[]
       : finish.kind === 'wall' ? levelOf(facts.walls.find(wall => wall.id === finish.wallId) ?? {}, levels)
         : finish.levelId ?? (finish.roomId ? levelOf(facts.rooms.find(room => room.id === finish.roomId) ?? {}, levels) : undefined);
     const level = facts.levels?.length ? levelId ?? null : null;
-    return [{ id, name: finish.name ?? id, kind: finish.kind, levelId: level, levelName: level ? named.get(level) ?? null : null }];
+    const room = finishRoom(facts, finish);
+    return [{ id, name: finish.name ?? id, kind: finish.kind, levelId: level, levelName: level ? named.get(level) ?? null : null,
+      room: room ? labels.get(room) ?? null : null, ...roles.has(id) ? { roles: roles.get(id) } : {} }];
   });
 }
 export async function view(client: Pick<PoolClient, 'query'>, row: RequestRow, audience: 'customer' | 'member', slug?: string): Promise<FinishRequestView> {
@@ -117,7 +122,7 @@ export async function view(client: Pick<PoolClient, 'query'>, row: RequestRow, a
   const [project] = await tx.select({ name: projects.name, snapshot: projects.snapshot, revision: projects.revision }).from(projects).where(eq(projects.id, row.project_id));
   const drawingName = row.floorplan_import_id
     ? (await tx.select({ fileName: floorplanImports.fileName }).from(floorplanImports).where(eq(floorplanImports.id, row.floorplan_import_id)))[0]?.fileName ?? null : null;
-  const facts = spatialStateSchema.parse(project.snapshot).fixedFacts;
+  const state = spatialStateSchema.parse(project.snapshot), facts = state.fixedFacts;
   // Customers see only published requests and never a scheme still pending member review (K03).
   const schemes = audience === 'customer' && row.status !== 'published' ? []
     : await tx.select(schemeColumns).from(finishSchemes).where(and(eq(finishSchemes.requestId, row.id), audience === 'customer' ? eq(finishSchemes.pendingReview, false) : undefined))
@@ -131,7 +136,9 @@ export async function view(client: Pick<PoolClient, 'query'>, row: RequestRow, a
     return style ? { id: style.id, version: style.version, name: style.name, line: style.line, palette: style.palette } : null;
   };
   return { id: row.id, workspaceId: row.workspace_id, projectId: row.project_id, projectRevision: project.revision, source: row.source, status, statusLabel: labels[status], conversionError,
-    title: project.name, origin: row.origin, drawingName, finishes: requestFinishes(facts, row.finish_ids), preferences: row.preferences ?? null,
+    title: project.name, origin: row.origin, drawingName, finishes: requestFinishes(facts, [...new Set([...row.finish_ids, ...schemes.flatMap(s => s.surface_design.tilings.map(t => t.finishId))])], state.currentLayout.objects),
+    preferences: row.preferences ?? null,
+    ...audience === 'member' ? { spaceFinishes: requestFinishes(facts, (facts.finishes ?? []).map(f => f.id), state.currentLayout.objects) } : {},
     finishIds: row.finish_ids, stones: row.stones, note: row.note, floorplanImportId: row.floorplan_import_id,
     schemes: schemes.map(s => {
       const { shown: render, next } = coverOf(s.render_id, s.next_render_id, renders), customerHref = `/api/client/${slug}/requests/${row.id}/schemes/${s.id}/image`;
@@ -157,11 +164,8 @@ export async function lockedRequest(client: PoolClient, id: string) {
   if (!row) throw notFound(); return row;
 }
 
-/** Floor finish per room and a tread finish per stair, for spaces imported from drawings. */
-export function derivedFinishes(scene: SceneSnapshot): Finish[] {
-  return [...scene.rooms.map(room => ({ id: `finish-floor-${room.id}`, kind: 'floor' as const, name: `${room.name ?? '房间'}地面`, roomId: room.id })),
-    ...(scene.stairs ?? []).map(stair => ({ id: `finish-stair-${stair.id}`, kind: 'stair' as const, name: '楼梯踏面', stairId: stair.id, risers: true }))];
-}
+/** What a customer's request covers by default: floors and stairs. Walls are left to members and the Agent (ADR-0026). */
+const customerChoices = (finishes: Finish[] | undefined) => (finishes ?? []).filter(finish => finish.kind !== 'wall' || !finish.roomId);
 
 /**
  * Generates and stores 2–3 schemes for the request's current project state, queues their renders, and returns whether
@@ -214,7 +218,7 @@ export async function clientCatalog(slug: string): Promise<ClientCatalogView> {
     const entry = await customerEntry(client, slug), state = initialState('demo-villa');
     return { workspace: { slug: entry.slug, name: entry.name }, stones: await workspaceStones(client, entry.id),
       softStyles: (await workspaceSoftStyles(client, entry.id)).map(({ id, version, name, line, palette }) => ({ id, version, name, line, palette })),
-      demoVilla: { finishes: state.fixedFacts.finishes ?? [], plan: planOf(state.fixedFacts), suggested: demoVillaSuggestedFinishIds } };
+      demoVilla: { finishes: customerChoices(state.fixedFacts.finishes), plan: planOf(state.fixedFacts), suggested: demoVillaSuggestedFinishIds } };
   });
 }
 
@@ -400,10 +404,11 @@ export async function listLeads(principal: Principal, workspaceId: string, filte
   });
 }
 
-/** Takes a validated drawing candidate as the project's space (floor and stair finishes derived) and generates schemes. */
+/** Takes a validated drawing candidate as the project's space (finishes by the 饰面约定) and generates schemes for its floors and stairs. */
 async function adoptDrawing(client: PoolClient, row: RequestRow, candidate: { scene: unknown; scale: { status: string } }, operationId: string, deps: RequestDeps) {
-  const tx = orm(client), scene = candidate.scene as SceneSnapshot, finishes = derivedFinishes(scene);
-  const state = stateFromScene({ ...scene, finishes }, candidate.scale.status === 'calibrated' ? 'calibrated' : 'estimated');
+  const tx = orm(client), scene = candidate.scene as SceneSnapshot;
+  const state = stateFromScene({ ...scene, finishes: [] }, candidate.scale.status === 'calibrated' ? 'calibrated' : 'estimated');
+  const finishes = customerChoices(state.fixedFacts.finishes);
   const [{ revision }] = await tx.update(projects).set({ snapshot: state, revision: sql`${projects.revision}+1`, updatedAt: sql`now()` })
     .where(eq(projects.id, row.project_id)).returning({ revision: projects.revision });
   await tx.insert(projectRevisions).values({ projectId: row.project_id, revision, snapshot: state, operationId });

@@ -49,12 +49,17 @@ export type FinishSchemeView = {
 /** K06-6: where a lead scheme came from — conversation, turn and version; `current` when that conversation is still the open one. */
 export type AgentOrigin = { conversationId: string; taskId: string; turn: number; n: number; at: string; current: boolean };
 /** Display data of one finish in a request: name, kind and owning level (for floor tabs). */
-export type RequestFinishView = { id: string; name: string; kind: 'floor' | 'wall' | 'stair'; levelId: string | null; levelName: string | null };
+export type RequestFinishView = { id: string; name: string; kind: 'floor' | 'wall' | 'stair'; levelId: string | null; levelName: string | null;
+  /** 饰面约定 (ADR-0026): the room it belongs to, e.g. 「一层老人房」 (null for stairs), and what stands against a wall (「电视背景墙」). */
+  room?: string | null; roles?: string[] };
 export type FinishRequestView = {
   id: string; workspaceId: string; projectId: string; /** Current space revision: Agent turns on the lead's space are tied to it. */ projectRevision: number; source: 'demo-villa' | 'drawing'; status: FinishRequestStatus;
   /** Project name; for drawings the uploaded file name once known. */
   title: string; origin: 'customer' | 'member'; drawingName: string | null;
+  /** The requested finishes, then any other finish a visible scheme tiles (an Agent scheme may tile walls or rooms beyond the request). */
   finishes: RequestFinishView[]; preferences: RequestPreferences | null;
+  /** Members only: every finish of the space (the convention's floors, walls and stairs), not just the requested ones. */
+  spaceFinishes?: RequestFinishView[];
   /** Customer-facing explanation of the state; never claims recognition for assisted drawings. */
   statusLabel: string;
   /** Why the drawing could not be converted automatically (customer-readable); null otherwise. */

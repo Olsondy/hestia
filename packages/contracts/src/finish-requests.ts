@@ -80,7 +80,8 @@ export type MemberCatalogView = {
   stones: { status: CatalogVersionStatus; stone: StoneSpec }[];
   softStyles: { status: CatalogVersionStatus; style: SoftStyleSummary; rooms: SoftStyleRoomView[] }[];
 };
-export type ClientCatalogView = { workspace: { slug: string; name: string }; stones: StoneSpec[]; softStyles: SoftStyleSummary[]; demoVilla: { finishes: Finish[]; plan: DemoVillaPlanView } };
+export type ClientCatalogView = { workspace: { slug: string; name: string }; stones: StoneSpec[]; softStyles: SoftStyleSummary[]; demoVilla: { finishes: Finish[]; plan: DemoVillaPlanView;
+  /** The finishes a customer's request covers unless they choose others (every room has a floor; these are the demo's own). */ suggested: string[] } };
 export type RequestEventView = { id: string; kind: 'confirmation' | 'message'; schemeId: string | null; schemeRevision: number | null;
   message: string | null; contactRequested: boolean; preferredTime: string | null; createdAt: string };
 export type ShareView = { id: string; targetPhone: string | null; usedAt: string | null; expiresAt: string | null; revokedAt: string | null; createdAt: string };

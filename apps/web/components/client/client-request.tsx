@@ -98,7 +98,7 @@ export function NewRequestView() {
       const note = [kinds, d.note.trim()].filter(Boolean).join('\n') || undefined;
       const preferences = { ...(d.tone ? { tone: toneValue[d.tone] } : {}), ...(d.patterns.length ? { patterns: d.patterns as never } : {}), border: d.border };
       let request = d.requestId ? await api.request(d.requestId) : await api.create(d.source === 'demo-villa'
-        ? { source: 'demo-villa', operationId: d.op, finishIds: d.finishIds ?? catalog.data!.demoVilla.finishes.map(f => f.id), stones: chosen, note, preferences }
+        ? { source: 'demo-villa', operationId: d.op, finishIds: d.finishIds ?? catalog.data!.demoVilla.suggested, stones: chosen, note, preferences }
         : { source: 'drawing', operationId: d.op, stones: chosen, note, preferences });
       set({ requestId: request.id });
       if (request.status === 'awaiting_drawing' && file.current) request = await api.drawing(request.id, file.current, d.uploadOp);
@@ -111,7 +111,7 @@ export function NewRequestView() {
   if (!user || catalog.isLoading) return <LoadingScreen back={base}/>;
   if (!catalog.data) return <Screen bar={bar(1)}><main className="screen__body"><ErrorLine error={catalog.error}/></main></Screen>;
   const { stones, demoVilla } = catalog.data, plan = demoVilla.plan;
-  const finishIds = d.finishIds ?? demoVilla.finishes.map(f => f.id);
+  const finishIds = d.finishIds ?? demoVilla.suggested;
   const levels = plan.levels.filter(l => demoVilla.finishes.some(f => finishLevel(f, plan) === l.id));
   const level = d.level && levels.some(l => l.id === d.level) ? d.level : levels[0]?.id;
   const drawing = d.source === 'drawing', dxf = drawing && /\.dxf$/i.test(d.fileName ?? '');

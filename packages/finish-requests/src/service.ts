@@ -16,6 +16,7 @@ import { actorOf, supportOf, type Principal } from '../../workspaces/src/access'
 import { customerEntry, ensureCustomer } from '../../workspaces/src/customers';
 import { initialState, insertProjectInTransaction, stateFromScene } from '../../projects/src/service';
 import { workspaceStones } from '../../finishes/src/catalog';
+import { demoVillaSuggestedFinishIds } from '../../finishes/src/demo-villa';
 import { stoneKey } from '../../finishes/src/plan';
 import { softStyleCatalog, workspaceSoftStyles } from '../../soft-styles/src/catalog';
 import { styledState } from '../../soft-styles/src/state';
@@ -213,7 +214,7 @@ export async function clientCatalog(slug: string): Promise<ClientCatalogView> {
     const entry = await customerEntry(client, slug), state = initialState('demo-villa');
     return { workspace: { slug: entry.slug, name: entry.name }, stones: await workspaceStones(client, entry.id),
       softStyles: (await workspaceSoftStyles(client, entry.id)).map(({ id, version, name, line, palette }) => ({ id, version, name, line, palette })),
-      demoVilla: { finishes: state.fixedFacts.finishes ?? [], plan: planOf(state.fixedFacts) } };
+      demoVilla: { finishes: state.fixedFacts.finishes ?? [], plan: planOf(state.fixedFacts), suggested: demoVillaSuggestedFinishIds } };
   });
 }
 

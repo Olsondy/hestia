@@ -199,7 +199,7 @@ test('K06-9: a member frames the cover in 3D; the new still replaces the old onc
   await assert.rejects(setCover(outsider, workspaceId, lead.id, { operationId: randomUUID(), target: { kind: 'scheme', id: published.id }, shot }), { code: 'NOT_FOUND' });
 });
 
-test('K06-8: 处理详情 gives members the timing only and 平台支持 the raw content; other enterprises are refused', async () => {
+test('K06-8: 处理详情 gives members the business content and 平台支持 also the instructions; other enterprises are refused', async () => {
   const open = await conversation(), task = open.turns[0], summary = open.calls[task.id];
   assert.ok(summary.models >= 2 && summary.tools >= 3, JSON.stringify(summary));
   const support = { userId: `k068-support-${run}`, support: workspaceId };
@@ -213,9 +213,9 @@ test('K06-8: 处理详情 gives members the timing only and 平台支持 the raw
   assert.ok(open.steps[task.id].some(e => e.data.tool === 'set_tiling'));
   const slim = await readCallRecords(member, workspaceId, lead.id, task.id);
   assert.equal(slim.raw, false);
-  assert.deepEqual(slim.records.map(r => [r.seq, r.kind, r.name, r.status, r.elapsedMs]), records.map(r => [r.seq, r.kind, r.name, r.status, r.elapsedMs]));
-  assert.ok(slim.records.every(r => r.input === null && r.output === null && r.versions === null && r.usage === null && r.note === null && r.toolCallId === null),
-    'members never get prompts, model output or tool content');
+  const strip = (r: typeof records[number]) => r.kind === 'model' ? { ...r, input: { ...r.input as object, instructions: null }, versions: null } : r;
+  assert.deepEqual(slim.records, records.map(strip), 'members get everything but our instructions and versions');
+  assert.ok(Array.isArray((slim.records.find(r => r.kind === 'model')!.input as { messages: unknown[] }).messages));
   await assert.rejects(readCallRecords({ userId: support.userId, support: randomUUID() }, workspaceId, lead.id, task.id), { code: 'NOT_FOUND' });
   await assert.rejects(readCallRecords(outsider, workspaceId, lead.id, task.id), { code: 'NOT_FOUND' });
   await assert.rejects(readCallRecords(support, workspaceId, lead.id, randomUUID()), { code: 'NOT_FOUND' });

@@ -1,7 +1,7 @@
 'use client';
 // 处理详情（K06-8，ADR-0020 / AM06）：一轮的调用时间线，从答复上的「处理详情」打开的侧边抽屉。
-// 企业成员看到每次模型调用与工具调用的名称、状态与耗时；平台支持还能展开每一条看原始内容（长文本与 JSON 默认折叠，可复制），
-// 这次查看记入访问记录。原始内容由服务端按身份裁剪，界面不做权限判断。
+// 每一条可以展开看内容：发给模型的消息、模型返回、工具的输入输出（长文本与 JSON 默认折叠，可复制）。系统指令与模型版本只给平台支持，
+// 平台支持的查看记入访问记录。内容由服务端按身份裁剪，界面不做权限判断。
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { LeadView } from '../../../../packages/contracts/src/finish-requests';
@@ -34,17 +34,15 @@ function axisOf(records: CallRecord[]) {
   return (r: CallRecord) => ({ left: (start(r) - t0) / span, width: Math.max(0.006, (end(r) - start(r)) / span) });
 }
 
-/** One call on the timeline: its name, a bar for when it ran, its time; 平台支持 unfolds the raw content below. */
-function Row({ record, at, raw }: { record: CallRecord; at: { left: number; width: number }; raw: boolean }) {
+/** One call on the timeline: its name, a bar for when it ran, its time; unfolds its content below. */
+function Row({ record, at }: { record: CallRecord; at: { left: number; width: number } }) {
   const model = record.kind === 'model', input = record.input as Record<string, unknown> | null, usage = record.usage;
   const line = <>
     <span className="tl__name">{model ? <b>模型调用</b> : <code>{record.name}</code>}</span>
     <span className="tl__track"><i style={{ left: `${at.left * 100}%`, width: `${at.width * 100}%` }}/></span>
     <span className="tl__time num">{record.status === 'ok' ? seconds(record.elapsedMs) : statusText[record.status]}</span>
   </>;
-  const cls = `tl__row tl__row--${record.kind} is-${record.status}`;
-  if (!raw) return <li className={cls}><div className="tl__line" title={`${model ? record.name : '工具调用'} · ${statusText[record.status]} · ${seconds(record.elapsedMs)}`}>{line}</div></li>;
-  return <li className={cls}><details>
+  return <li className={`tl__row tl__row--${record.kind} is-${record.status}`}><details>
     <summary className="tl__line">{line}</summary>
     <div className="tl__detail">
       <p className="calls__meta">{model ? `${record.name}${usage ? ` · 输入 ${usage.inputTokens ?? '—'} · 输出 ${usage.outputTokens ?? '—'} tokens${usage.costFen !== null ? ` · ${(usage.costFen / 100).toFixed(2)} 元` : ''}${usage.unverified ? ' · 用量未核实' : ''}` : ''}`
@@ -64,7 +62,7 @@ function Row({ record, at, raw }: { record: CallRecord; at: { left: number; widt
   </details></li>;
 }
 
-/** 处理详情 of one turn. The server decides what is in it: timing for members, the raw content too for 平台支持. */
+/** 处理详情 of one turn. The server decides what is in it: no system instructions or versions for members. */
 export function TraceDrawer({ lead, taskId, onClose }: { lead: LeadView; taskId: string | null; onClose: () => void }) {
   const { workspace } = useWorkbench(), ref = useRef<HTMLDialogElement>(null);
   const trace = useQuery({ queryKey: ['call-records', lead.id, taskId], enabled: !!taskId,
@@ -85,9 +83,9 @@ export function TraceDrawer({ lead, taskId, onClose }: { lead: LeadView; taskId:
           : trace.error ? <Note kind="danger" title="读取失败">{(trace.error as Error).message}</Note>
             : <>
               {data!.raw && <p className="muted small">平台支持 · 只读 · 本次查看已记入访问记录</p>}
-              {data!.raw && task?.resumed ? <p className="calls__note">这一轮被中断后由新的 Worker 接着处理了 {task.resumed} 次；已保存的调用不会重复执行。</p> : null}
+              {task?.resumed ? <p className="calls__note">这一轮被中断后由新的 Worker 接着处理了 {task.resumed} 次；已保存的调用不会重复执行。</p> : null}
               {task?.error ? <Block label="本轮错误" value={task.error}/> : null}
-              {at && <ol className="tl">{records.map(record => <Row key={record.seq} record={record} at={at(record)} raw={data!.raw}/>)}</ol>}
+              {at && <ol className="tl">{records.map(record => <Row key={record.seq} record={record} at={at(record)}/>)}</ol>}
               {!records.length && <p className="muted small">这一轮没有调用记录。</p>}
             </>}
       </div>

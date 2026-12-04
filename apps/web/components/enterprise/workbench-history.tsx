@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { LeadView } from '../../../../packages/contracts/src/finish-requests';
 import type { ConversationSummary } from '../../../../packages/finish-requests/src/conversation';
 import { Icon } from '../client/client-icons';
-import { Note, useWorkbench } from './workbench-app';
-import { CallRecordsDrawer } from './workbench-calls';
+import { Note } from './workbench-app';
+import { TraceDrawer } from './workbench-calls';
 import type { StepView } from './workbench-process';
 import { AgentLine, linesOf, savedSteps, useConversationById, useConversationList, useModelName } from './workbench-agent';
 
@@ -23,7 +23,7 @@ export function HistoryPanel({ lead, view, target, onList, onOpen, onBack, onClo
   onFocus: (conversationId: string, step: StepView, versionId: string | null) => void }) {
   const list = useConversationList(lead), id = view === 'list' ? null : view, one = useConversationById(lead, id), modelName = useModelName();
   const log = useRef<HTMLDivElement>(null), conv = one.data, summary = list.data?.find(c => c.id === id);
-  const support = !!useWorkbench().workspace.support, [records, setRecords] = useState<string | null>(null);
+  const [trace, setTrace] = useState<string | null>(null);
   useEffect(() => { log.current?.querySelector('.msg--target')?.scrollIntoView({ block: 'center' }); }, [target, conv?.id]);
   const turns = conv?.turns ?? [], lines = linesOf(turns, '');
   const versionOf = (versionId?: string) => conv?.versions.find(v => v.id === versionId);
@@ -38,7 +38,7 @@ export function HistoryPanel({ lead, view, target, onList, onOpen, onBack, onClo
     : id ? !conv ? <p className="muted small">正在读取对话…</p>
       : lines.map(line => line.role === 'me' ? <div key={line.key} className={`msg msg--me${line.task?.id === target ? ' msg--target' : ''}`}>{line.text}</div>
         : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} version={versionOf(line.task?.conversation?.outcome?.version?.id)}
-          calls={line.task ? conv.calls[line.task.id] : null} onRecords={support ? setRecords : undefined}
+          calls={line.task ? conv.calls[line.task.id] : null} onTrace={setTrace}
           adopted={conv.adopted} ro archived={conv.archived} target={line.task?.id === target} steps={savedSteps(conv, line.task)} latestN={conv.versions.at(-1)?.n ?? null}
           onShow={versionId => onPeek(conv.id, versionId)} onAdopt={() => {}}
           onFocus={step => onFocus(conv.id, step, line.task?.conversation?.outcome?.version?.id ?? null)}/>)
@@ -52,6 +52,6 @@ export function HistoryPanel({ lead, view, target, onList, onOpen, onBack, onClo
       <span className="float__acts"><button className="icon-btn" onClick={onClose} aria-label="收起 Agent 助手"><Icon name="close" size={16}/></button></span></header>
     <div className="float__body chat" ref={log}>{body}</div>
     <div className="agent-foot hist-foot"><button className="btn btn--secondary btn--grow" onClick={onBack}>返回当前对话</button></div>
-    <CallRecordsDrawer lead={lead} taskId={records} onClose={() => setRecords(null)}/>
+    <TraceDrawer lead={lead} taskId={trace} onClose={() => setTrace(null)}/>
   </aside>;
 }

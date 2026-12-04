@@ -9,8 +9,6 @@ import { Icon } from '../client/client-icons';
 
 export type StepView = { seq: number; kind: 'understand' | 'select' | 'tile' | 'furnish' | 'check' | 'render'; title: string; summary: string;
   status: 'done' | 'rejected'; finishIds: string[]; points: string[]; elapsedMs: number; version?: number;
-  /** K06-8 (处理详情): the tool call(s) behind the step; absent for the application's 出图 step and older events. */
-  tools?: string[];
   picks?: { mark: 'ok' | 'no'; stoneId?: string; name: string; reason: string }[] };
 /** What the canvas shows about a step: live while the Agent works on it, or a member looking back at one. */
 export type Focus = { finishIds: string[]; title: string; summary: string; live: boolean;
@@ -19,13 +17,12 @@ export type Focus = { finishIds: string[]; title: string; summary: string; live:
 /** The current generation's steps, in order; consecutive stone searches and choices are one 「选石材」 step. */
 export function stepsOf(events: TaskEvent[], generation: number | undefined): StepView[] {
   const raw = events.filter(e => e.type === 'step' && (typeof e.data.generation !== 'number' || e.data.generation === generation))
-    .map(e => ({ ...e.data as unknown as StepView, tools: typeof e.data.tool === 'string' ? [e.data.tool] : [] }));
+    .map(e => e.data as unknown as StepView);
   return raw.reduce<StepView[]>((all, step) => {
     const last = all.at(-1);
     if (step.kind !== 'select' || last?.kind !== 'select') return [...all, step];
     const merged = { ...last, seq: step.seq, status: step.status === 'rejected' ? step.status : last.status, elapsedMs: last.elapsedMs + step.elapsedMs,
-      summary: step.picks || !last.picks ? step.summary : last.summary, picks: step.picks ?? last.picks, points: [...last.points, ...step.points],
-      tools: [...last.tools ?? [], ...step.tools ?? []] };
+      summary: step.picks || !last.picks ? step.summary : last.summary, picks: step.picks ?? last.picks, points: [...last.points, ...step.points] };
     return [...all.slice(0, -1), merged];
   }, []);
 }
@@ -38,17 +35,16 @@ export const Dots = ({ state }: { state: 'live' | 'done' | 'fail' | 'stopped' })
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const openByDefault = new Set(['understand', 'select', 'tile', 'check', 'render']);
 
-/** The design process above a reply: collapsed by default; while running the head shows the current step. */
-/** K06-8: the turn's call records counted on the server (处理详情 agrees with 调用记录). */
+/** K06-8: the turn's call records counted on the server (the 处理详情 entry's tooltip agrees with its timeline). */
 export type CallSummary = { models: number; tools: number; ms: number };
-export function RunBlock({ steps, running, phase, stopped, version, elapsedMs, cover, calls, onRecords, onFocus }: { steps: StepView[]; running: boolean; phase: string | null; stopped: boolean;
-  calls?: CallSummary | null;
-  /** 平台支持 only: open this turn's raw call records. */ onRecords?: () => void;
+export const callsText = (calls: CallSummary) => `${calls.models} 次模型调用 · ${calls.tools} 次工具调用 · ${seconds(calls.ms)}`;
+/** The design process above a reply: collapsed by default; while running the head shows the current step. */
+export function RunBlock({ steps, running, phase, stopped, version, elapsedMs, cover, onFocus }: { steps: StepView[]; running: boolean; phase: string | null; stopped: boolean;
   /** K06-9: the version's cover still, shown in the 出图 step. */ cover?: StillView | null;
   /** The whole turn, model time included; the steps only time the tools. */
   elapsedMs?: number | null;
   version: number | null; onFocus: (step: StepView) => void }) {
-  const [open, setOpen] = useState(false), [detail, setDetail] = useState(false);
+  const [open, setOpen] = useState(false);
   if (!running && !steps.length) return null;
   const now = running ? steps.at(-1) : undefined, failed = !running && !version && steps.some(s => s.kind === 'check' && s.status === 'rejected');
   const state = running ? 'live' : stopped ? 'stopped' : failed ? 'fail' : 'done';
@@ -67,15 +63,10 @@ export function RunBlock({ steps, running, phase, stopped, version, elapsedMs, c
         return <li key={step.seq} className={`trace__step is-${status}`}>
           <button type="button" className="trace__head" onClick={() => onFocus(step)} title={version ? `在画面中查看 v${version} 的这一步` : '在画面中定位这一步'}>
             <b>{step.title}</b><span>{step.summary}</span></button>
-          {detail && !!step.tools?.length && <small className="trace__tool"><span className="mono">{[...new Set(step.tools)].join(' · ')}</span> · {seconds(step.elapsedMs)}</small>}
           {(current || openByDefault.has(step.kind)) && <StepBody step={step} live={current} cover={step.kind === 'render' ? cover : undefined}/>}
         </li>;
       })}</ol>
       {!running && !version && steps.length > 0 && <p className="trace__note">这一轮没有生成新版本，不能在画面中回看结果。</p>}
-      {!running && calls && <div className="trace__foot">
-        <button type="button" className="trace__toggle" aria-expanded={detail} onClick={() => setDetail(!detail)}>
-          {detail ? `收起处理详情 · 共 ${calls.tools} 次工具调用、${calls.models} 次模型调用 · 用时 ${seconds(calls.ms)}` : '处理详情'}</button>
-        {onRecords && <button type="button" className="trace__toggle" onClick={onRecords}>调用记录</button>}</div>}
     </div></div>
   </div>;
 }

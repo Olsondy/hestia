@@ -181,7 +181,11 @@ test('K06-8: 平台支持 reads the call records of a turn, listed in its 访问
   const read = await call(calls.GET, 'GET', cookies.ops, params);
   assert.equal(read.status, 200, JSON.stringify(read.body));
   assert.deepEqual(read.body.records.records.map((r: { name: string; note: string }) => [r.name, r.note]), [['check_scheme', '草稿没有铺贴']]);
-  for (const who of ['admin', 'member'] as const) assert.equal((await call(calls.GET, 'GET', cookies[who], params)).code, 'CALL_RECORDS_FORBIDDEN', who);
+  for (const who of ['admin', 'member'] as const) {
+    const slim = await call(calls.GET, 'GET', cookies[who], params);
+    assert.deepEqual([slim.status, slim.body.records.raw, slim.body.records.records.map((r: { name: string; note: string | null; output: unknown }) => [r.name, r.note, r.output])],
+      [200, false, [['check_scheme', null, null]]], who);
+  }
   const visits = await call((await route('workspaces/[workspaceId]/support-visits')).GET, 'GET', cookies.admin, { workspaceId: ids.workspaceId });
   assert.ok(visits.body.visits.some((v: { pages: { path: string }[] }) => v.pages.some(p => p.path === `/w/leads/${ids.requestId}/calls`)), 'the read is in 访问记录');
 });

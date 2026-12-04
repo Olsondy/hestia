@@ -199,7 +199,7 @@ test('K06-9: a member frames the cover in 3D; the new still replaces the old onc
   await assert.rejects(setCover(outsider, workspaceId, lead.id, { operationId: randomUUID(), target: { kind: 'scheme', id: published.id }, shot }), { code: 'NOT_FOUND' });
 });
 
-test('K06-8: call records are 平台支持 only and agree with 处理详情; members, admins and other enterprises are refused', async () => {
+test('K06-8: 处理详情 gives members the timing only and 平台支持 the raw content; other enterprises are refused', async () => {
   const open = await conversation(), task = open.turns[0], summary = open.calls[task.id];
   assert.ok(summary.models >= 2 && summary.tools >= 3, JSON.stringify(summary));
   const support = { userId: `k068-support-${run}`, support: workspaceId };
@@ -211,7 +211,11 @@ test('K06-8: call records are 平台支持 only and agree with 处理详情; mem
   assert.ok(model.usage && tool.modelSeq === model.seq && tool.input && turn.turn === 1);
   // The steps members see name the tool behind each step.
   assert.ok(open.steps[task.id].some(e => e.data.tool === 'set_tiling'));
-  await assert.rejects(readCallRecords(member, workspaceId, lead.id, task.id), { code: 'CALL_RECORDS_FORBIDDEN' });
+  const slim = await readCallRecords(member, workspaceId, lead.id, task.id);
+  assert.equal(slim.raw, false);
+  assert.deepEqual(slim.records.map(r => [r.seq, r.kind, r.name, r.status, r.elapsedMs]), records.map(r => [r.seq, r.kind, r.name, r.status, r.elapsedMs]));
+  assert.ok(slim.records.every(r => r.input === null && r.output === null && r.versions === null && r.usage === null && r.note === null && r.toolCallId === null),
+    'members never get prompts, model output or tool content');
   await assert.rejects(readCallRecords({ userId: support.userId, support: randomUUID() }, workspaceId, lead.id, task.id), { code: 'NOT_FOUND' });
   await assert.rejects(readCallRecords(outsider, workspaceId, lead.id, task.id), { code: 'NOT_FOUND' });
   await assert.rejects(readCallRecords(support, workspaceId, lead.id, randomUUID()), { code: 'NOT_FOUND' });

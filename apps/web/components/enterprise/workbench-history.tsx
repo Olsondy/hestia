@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { LeadView } from '../../../../packages/contracts/src/finish-requests';
 import type { ConversationSummary } from '../../../../packages/finish-requests/src/conversation';
 import { Icon } from '../client/client-icons';
-import { Note } from './workbench-app';
+import { Note, useWorkbench } from './workbench-app';
 import { TraceDrawer } from './workbench-calls';
 import type { StepView } from './workbench-process';
 import { AgentLine, linesOf, savedSteps, useConversationById, useConversationList, useModelName } from './workbench-agent';
@@ -23,7 +23,7 @@ export function HistoryPanel({ lead, view, target, onList, onOpen, onBack, onClo
   onFocus: (conversationId: string, step: StepView, versionId: string | null) => void }) {
   const list = useConversationList(lead), id = view === 'list' ? null : view, one = useConversationById(lead, id), modelName = useModelName();
   const log = useRef<HTMLDivElement>(null), conv = one.data, summary = list.data?.find(c => c.id === id);
-  const [trace, setTrace] = useState<string | null>(null);
+  const [trace, setTrace] = useState<string | null>(null), { workspace } = useWorkbench(), traced = !!workspace.support || workspace.role === 'admin';
   useEffect(() => { log.current?.querySelector('.msg--target')?.scrollIntoView({ block: 'center' }); }, [target, conv?.id]);
   const turns = conv?.turns ?? [], lines = linesOf(turns, '');
   const versionOf = (versionId?: string) => conv?.versions.find(v => v.id === versionId);
@@ -38,7 +38,7 @@ export function HistoryPanel({ lead, view, target, onList, onOpen, onBack, onClo
     : id ? !conv ? <p className="muted small">正在读取对话…</p>
       : lines.map(line => line.role === 'me' ? <div key={line.key} className={`msg msg--me${line.task?.id === target ? ' msg--target' : ''}`}>{line.text}</div>
         : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} version={versionOf(line.task?.conversation?.outcome?.version?.id)}
-          calls={line.task ? conv.calls[line.task.id] : null} onTrace={setTrace}
+          calls={line.task ? conv.calls[line.task.id] : null} onTrace={traced ? setTrace : undefined}
           adopted={conv.adopted} ro archived={conv.archived} target={line.task?.id === target} steps={savedSteps(conv, line.task)} latestN={conv.versions.at(-1)?.n ?? null}
           onShow={versionId => onPeek(conv.id, versionId)} onAdopt={() => {}}
           onFocus={step => onFocus(conv.id, step, line.task?.conversation?.outcome?.version?.id ?? null)}/>)

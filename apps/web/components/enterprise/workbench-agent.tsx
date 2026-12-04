@@ -181,6 +181,8 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
     onSuccess: next => { queries.setQueryData(conversationKey(lead.id), next); void queries.invalidateQueries({ queryKey: historyKey(lead.id) }); send.reset(); setText(''); },
   });
   const uncertain = send.error instanceof ClientError && (send.error.code === 'NETWORK_ERROR' || send.error.status >= 500);
+  // K06-8: 处理详情 is for enterprise admins and 平台支持; plain members do not see the entry (the server refuses them too).
+  const traced = !!workspace.support || workspace.role === 'admin';
   const ro = !!workspace.support, sending = running || send.isPending, locked = ro || block === 'none' || block === 'quota', off = locked || sending;
   const submit = (event: FormEvent | null, value = text) => { event?.preventDefault(); const message = value.trim(); if (!message || off) return; if (value !== text) attempt.current = null; send.mutate(message); };
   const modelName = useModelName();
@@ -201,7 +203,7 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
           : !lines.length && block !== 'none' && <p className="agent-intro">说出客户的要求，Agent 在企业石材库与软装目录内出整体方案（硬装 + 软装）。改了方案就存为工作方案的新版本，客户看不到，由你决定采用哪一版。</p>}
       {lines.map(line => line.role === 'me' ? <div key={line.key} className={`msg msg--me${line.task?.id === target ? ' msg--target' : ''}`}>{line.text}</div>
         : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} version={versionOf(line.task?.conversation?.outcome?.version?.id)} target={line.task?.id === target}
-          calls={line.task ? conversation.data?.calls[line.task.id] : null} onTrace={setTrace}
+          calls={line.task ? conversation.data?.calls[line.task.id] : null} onTrace={traced ? setTrace : undefined}
           adopted={adopted} ro={ro} onShow={onShow} onAdopt={onAdopt} onCompare={onCompare} steps={line.current ? steps : savedSteps(conversation.data, line.task)} latestN={versions.at(-1)?.n ?? null} onFocus={onFocus}
           onRetry={line.current && line.task?.status === 'failed' && !off ? () => submit(null, line.task!.conversation!.input.message) : undefined}/>)}
       {ro && <Note kind="info" title="平台支持 · 只读">可以查看对话、设计过程与方案版本，不能发送消息、停止、采用或发布。</Note>}

@@ -369,7 +369,7 @@ function traceHTML(l, m, ref, mi) {
     <div class="run__wrap"><div class="run__inner"><ol class="trace">${steps}</ol>${finished && !n ? '<p class="trace__note">这一轮没有改动方案，不能在画面中回看。</p>' : ''}</div></div></div>`;
 }
 // ---------- 处理详情（K06-8 修订）：一轮的调用时间线，从答复顶部的「处理详情」打开右侧抽屉，不再挂在设计过程底部。
-// 普通成员：只看时间线（名称、起止、耗时），不能展开；企业管理员：每条可展开，看发给模型的消息、模型返回、工具输入输出；
+// 普通成员没有处理详情；企业管理员：每条可展开，看发给模型的消息、模型返回、工具输入输出；
 // 平台支持：另外能看系统指令与模型版本，查看记入访问记录。原型里的调用内容是示意。
 const json = v => esc(JSON.stringify(v, null, 2));
 const callStatus = {ok: '成功', rejected: '被拒', failed: '失败'};
@@ -397,7 +397,6 @@ function traceDrawer(l, ref, mi) {
     const name = r.kind === 'model' ? '<b>模型调用</b>' : `<code>${r.name}</code>`, bar = `<i style="left:${r.t / total * 100}%;width:${Math.max(.6, r.ms / total * 100)}%"></i>`;
     const line = `<span class="tl__name">${name}</span><span class="tl__track">${bar}</span><span class="tl__time num">${r.status === 'ok' ? sec(r.ms) : callStatus[r.status]}</span>`;
     const cls = `tl__row tl__row--${r.kind} is-${r.status}`;
-    if (role === 'member') return `<li class="${cls}"><div class="tl__line">${line}</div></li>`;
     const detail = r.kind === 'model' ? `<p class="calls__meta">${esc(m.model)} · ${r.usage}</p>${role === 'support' ? block('指令', '你是 Hestia 企业工作台的设计助手，为一条客户线索出整体方案：石材铺贴 + 软装风格。……（系统指令全文）') : ''}${block('发送的消息', r.messages)}${block('可用工具', ['understand', 'search_stones', 'choose_stones', 'set_tiling', 'set_soft_style', 'check_scheme', 'remember', 'forget'])}${block('模型返回', r.out)}${role === 'support' ? block('模型配置与版本', {model: 'gpt-6.2-sol', configurationId: 'cfg-7', instructionsVersion: 'enterprise-loop-3', toolContractVersion: 'lead-tools-2', timeoutMs: 120000, maxOutputTokens: 4096}) : ''}`
       : `<p class="calls__meta">来自第 ${r.modelSeq} 次调用 · call_${r.seq}${r.modelSeq}a</p>${r.note ? `<p class="calls__note">${esc(r.note)}</p>` : ''}${block('输入', r.input)}${block('输出', r.output)}`;
     return `<li class="${cls}"><details${open === r.seq ? ' open' : ''}><summary class="tl__line">${line}</summary><div class="tl__detail">${detail}</div></details></li>`;
@@ -423,7 +422,7 @@ function msgHTML(l, m, ctx) {
   if (m.role === 'sys') return `<p class="msg msg--sys">${esc(m.text)}</p>`;
   const work = convById(l.agent, ctx.ref)?.work, n = m.result?.n, v = n && work?.versions[n - 1], busy = l.agent.status === 'running';
   const acts = ctx.live && v && !busy ? `<div class="msg__acts">${Btn(`查看 v${n}`, {kind: 'secondary', sm: true, act: 'ver', v: n})}${v.base ? Btn(`和${v.baseLabel}对比`, {kind: 'secondary', sm: true, act: 'cmp-from', v: n}) : ''}${work.adopted?.n === n ? '' : Btn(`采用 v${n}`, {kind: 'secondary', sm: true, act: 'confirm', k: 'adopt', v: `${l.id}:${n}`})}</div>` : '';
-  return `<div class="msg msg--ai${m.trace ? ' msg--run' : ''}${ctx.target ? ' msg--target' : ''}">${m.model ? `<div class="msg__by"><small>${esc(m.model)}</small>${m.trace && !m.trace.some(st => st.status === 'now') ? `<button type="button" class="msg__trace" data-act="trace-open" data-v="${ctx.ref}:${ctx.mi}">处理详情</button>` : ''}</div>` : ''}${m.trace ? traceHTML(l, m, ctx.ref, ctx.mi) : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.issues ? `<ul class="msg__issues">${m.issues.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}${m.failed ? errHTML : m.model && metaText(m, n, work) ? `<small class="msg__meta">${metaText(m, n, work)}</small>` : ''}${acts}${ctx.live && m.fallback ? Btn('打开预先出好的演示方案', {kind: 'secondary', sm: true, act: 'agent-fallback', v: l.id}) : ''}</div>`;
+  return `<div class="msg msg--ai${m.trace ? ' msg--run' : ''}${ctx.target ? ' msg--target' : ''}">${m.model ? `<div class="msg__by"><small>${esc(m.model)}</small>${m.trace && state.role !== 'member' && !m.trace.some(st => st.status === 'now') ? `<button type="button" class="msg__trace" data-act="trace-open" data-v="${ctx.ref}:${ctx.mi}">处理详情</button>` : ''}</div>` : ''}${m.trace ? traceHTML(l, m, ctx.ref, ctx.mi) : ''}${m.text ? `<p>${esc(m.text)}</p>` : ''}${m.issues ? `<ul class="msg__issues">${m.issues.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}${m.failed ? errHTML : m.model && metaText(m, n, work) ? `<small class="msg__meta">${metaText(m, n, work)}</small>` : ''}${acts}${ctx.live && m.fallback ? Btn('打开预先出好的演示方案', {kind: 'secondary', sm: true, act: 'agent-fallback', v: l.id}) : ''}</div>`;
 }
 // 用户消息与其后的回复是同一轮：追溯定位时两条一起高亮
 const turnOf = (msgs, mi) => { let u = mi; while (u > 0 && msgs[u].role !== 'user') u--; return u; };
@@ -745,7 +744,7 @@ const R = {
   'run-review': ['设计过程', '完成后回看某一步（校验）', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); l.agent.messages[1].expanded = true; const st = l.agent.messages[1].trace[5];
     l.agent.focus = {floor: st.floor, facets: st.facets, marker: st.marker, title: st.title, sum: st.sum}; state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
   'run-detail': ['处理详情', '企业管理员 · 展开看消息与返回', () => { reset(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true, callOpen: 1}; go('/lead/L1'); setTimeout(() => traceDrawer(l, 'C9', 1), 250); }],
-  'run-detail-member': ['处理详情', '普通成员 · 只看时间线', () => { reset(); state.role = 'member'; const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); setTimeout(() => traceDrawer(l, 'C9', 1), 250); }],
+  'run-detail-member': ['处理详情', '普通成员 · 没有处理详情入口', () => { reset(); state.role = 'member'; const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true}; go('/lead/L1'); }],
   'run-detail-support': ['处理详情', '平台支持 · 含系统指令与版本', () => { reset(); enterSupport(); const l = leadById('L1'); l.agent = agentDemo(l); state.ui.L1 = {scheme: 'W', agent: true, callOpen: 1}; go('/lead/L1'); setTimeout(() => traceDrawer(l, 'C9', 1), 250); }],
   'run-detail-rejected': ['处理详情', '企业管理员 · 被拒的工具调用', () => { reset(); const l = leadById('L1'); l.agent = {status: 'idle', convId: 'C9', startedAt: Date.now() - 5 * 60e3, messages: [{role: 'user', text: prompts[2]}, completedRun(prompts[2], l.schemes[0]).msg]}; state.ui.L1 = {agent: true, callOpen: 4}; go('/lead/L1'); setTimeout(() => traceDrawer(l, 'C9', 1), 250); }],
   'run-stopped': ['设计过程', '中途停止', () => { reset(); const l = leadById('L1'); const {msg} = completedRun(prompts[0], l.schemes[0]);

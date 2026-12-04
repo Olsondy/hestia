@@ -1,14 +1,14 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { DomainError, idSchema } from '../../contracts/src/project';
 import { transaction } from '../../persistence/src/client';
-import { agentSteps, designTasks, modelCalls } from '../../persistence/src/schema';
-import { supportOf, type Principal } from '../../workspaces/src/access';
+import { agentSteps, designTasks, modelCalls, workspaceMembers } from '../../persistence/src/schema';
+import { actorOf, supportOf, type Principal } from '../../workspaces/src/access';
 import { memberRequest } from './agent';
 
-// K06-8 (ADR-0020, AM06): one lead turn's call records, shown in 处理详情 as a timeline. Members and admins of the
-// enterprise get the business content — the messages sent to the model (lead data, conversation, memory), what came back,
-// each tool call's input and output. Our system instructions and the model / contract versions are 平台支持 only, and the
-// route writes a 平台支持 read into the visit's 访问记录.
+// K06-8 (ADR-0020, AM06): one lead turn's call records, shown in 处理详情 as a timeline. Enterprise admins get the
+// business content — the messages sent to the model (lead data, conversation, memory), what came back, each tool call's
+// input and output. Our system instructions and the model / contract versions are 平台支持 only, and the route writes a
+// 平台支持 read into the visit's 访问记录. Plain members do not get 处理详情.
 
 export type CallRecord = {
   seq: number; kind: 'model' | 'tool'; name: string; status: 'running' | 'ok' | 'rejected' | 'failed' | 'unknown';
@@ -50,11 +50,16 @@ function noteOf(row: Row): string | null {
   return [typeof output.error === 'string' ? output.error : null, ...issues].filter(Boolean).join('；') || '工具没有执行成功。';
 }
 
-/** Members of the enterprise and 平台支持 (AM06); other enterprises do not find the turn. Instructions and versions are 平台支持 only. */
+/** Enterprise admins and 平台支持 (AM06); plain members are refused, other enterprises do not find the turn. Instructions and versions are 平台支持 only. */
 export async function readCallRecords(principal: Principal, workspaceId: string, requestId: string, taskId: string): Promise<CallRecordsView> {
   return transaction(async (client, tx) => {
     const row = await memberRequest(client, principal, workspaceId, requestId);
     const raw = supportOf(principal) === row.workspace_id;
+    if (!raw) {
+      const [me] = await tx.select({ role: workspaceMembers.role }).from(workspaceMembers)
+        .where(and(eq(workspaceMembers.workspaceId, row.workspace_id), eq(workspaceMembers.userId, actorOf(principal))));
+      if (me?.role !== 'admin') throw new DomainError('CALL_RECORDS_FORBIDDEN', '处理详情只对企业管理员开放。', 403);
+    }
     const [task] = await tx.select().from(designTasks).where(and(eq(designTasks.id, idSchema.parse(taskId)), eq(designTasks.projectId, row.project_id)));
     if (!task?.conversationId) throw new DomainError('NOT_FOUND', '这一轮不存在。', 404);
     const rows = await tx.select().from(agentSteps).where(eq(agentSteps.taskId, task.id)).orderBy(asc(agentSteps.seq));

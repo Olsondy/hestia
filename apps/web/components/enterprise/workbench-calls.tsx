@@ -1,7 +1,7 @@
 'use client';
 // 处理详情（K06-8，ADR-0020 / AM06）：一轮的调用时间线，从答复上的「处理详情」打开的侧边抽屉。
-// 每一条可以展开看内容：发给模型的消息、模型返回、工具的输入输出（长文本与 JSON 默认折叠，可复制）。系统指令与模型版本只给平台支持，
-// 平台支持的查看记入访问记录。内容由服务端按身份裁剪，界面不做权限判断。
+// 只给企业管理员与平台支持（普通成员没有入口，服务端也拒绝）。每一条可以展开看内容：发给模型的消息、模型返回、工具的输入输出
+// （长文本与 JSON 默认折叠，可复制）。系统指令与模型版本只给平台支持，平台支持的查看记入访问记录。内容由服务端按身份裁剪。
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { LeadView } from '../../../../packages/contracts/src/finish-requests';
@@ -62,7 +62,7 @@ function Row({ record, at }: { record: CallRecord; at: { left: number; width: nu
   </details></li>;
 }
 
-/** 处理详情 of one turn. The server decides what is in it: no system instructions or versions for members. */
+/** 处理详情 of one turn. The server decides what is in it: no system instructions or versions for enterprise admins. */
 export function TraceDrawer({ lead, taskId, onClose }: { lead: LeadView; taskId: string | null; onClose: () => void }) {
   const { workspace } = useWorkbench(), ref = useRef<HTMLDialogElement>(null);
   const trace = useQuery({ queryKey: ['call-records', lead.id, taskId], enabled: !!taskId,

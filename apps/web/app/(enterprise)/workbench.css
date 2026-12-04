@@ -609,6 +609,7 @@ button.trace__head:hover{background:var(--c-surface-2)}
 .trace__ph--fail{animation:none;background:color-mix(in srgb,var(--c-danger) 12%,var(--c-surface-2))}
 .trace__tool{display:block;margin:-2px 0 2px;font:var(--t-small);color:var(--c-ink-2)}
 .trace__tool .mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px}
+.trace__foot{display:flex;flex-wrap:wrap;gap:4px 14px}
 .trace__toggle{margin-top:2px;font:var(--t-small);color:var(--c-ink-2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--c-line-strong)}
 .msg__acts{display:flex;flex-wrap:wrap;gap:8px}
 .agent-focus{position:absolute;z-index:4;left:var(--cx);bottom:68px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;width:max-content;max-width:min(400px,calc(100% - 32px));padding:10px 12px 10px 10px;border-radius:var(--r-lg);background:var(--c-surface);box-shadow:var(--e-pop);animation:float-in var(--d-base) var(--ease)}
@@ -657,3 +658,25 @@ button.trace__head:hover{background:var(--c-surface-2)}
 .origin{display:flex;align-items:center;gap:6px;margin-top:10px;font:var(--t-small);color:var(--c-ink-2)}
 .origin>svg{flex:none;color:var(--c-accent)}
 .origin .text-link{margin-left:auto}
+
+/* K06-8 调用记录 (平台支持): a drawer from the right with folded long text and JSON. */
+dialog.drawer{position:fixed;inset:0 0 0 auto;margin:0;width:min(640px,100vw);height:100dvh;max-height:none;max-width:none;padding:0;border:0;background:var(--c-surface);color:var(--c-ink);box-shadow:var(--e-modal)}
+dialog.drawer[open]{display:flex;flex-direction:column;animation:drawer-in var(--d-base) var(--ease)}
+dialog.drawer::backdrop{background:#0c0c0e40}
+@keyframes drawer-in{from{transform:translateX(24px);opacity:0}}
+.drawer__head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:18px 20px 12px;border-bottom:1px solid var(--c-line)}
+.drawer__head b{font:var(--t-head)}
+.drawer__body{flex:1;overflow:auto;padding:14px 20px 28px;display:grid;align-content:start;gap:12px}
+.calls{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.calls__item{display:grid;gap:6px;padding:12px;border-radius:var(--r-md);background:var(--c-surface-2)}
+.calls__head{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;font:var(--t-small)}
+.calls__head code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+.calls__status{margin-left:auto;color:var(--c-ink-2)}
+.calls__item--failed .calls__status,.calls__item--unknown .calls__status,.calls__item--rejected .calls__status{color:var(--c-danger)}
+.calls__meta{font:var(--t-small);color:var(--c-ink-2)}
+.calls__note{font:var(--t-small);color:var(--c-danger)}
+.calls__block{border-radius:var(--r-sm);background:var(--c-surface)}
+.calls__block summary{display:flex;align-items:center;gap:10px;padding:6px 10px;font:var(--t-small);cursor:pointer}
+.calls__block summary small{color:var(--c-ink-2)}
+.calls__block summary .text-link{margin-left:auto}
+.calls__block pre{max-height:360px;overflow:auto;margin:0;padding:8px 10px 10px;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}

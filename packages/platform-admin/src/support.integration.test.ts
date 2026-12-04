@@ -31,6 +31,7 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 // Workbench reads 平台支持 may use (GET); every other handler must refuse it.
 const READS = new Set(['workspaces/by-slug/[slug]', 'workspaces/[workspaceId]', 'workspaces/[workspaceId]/leads', 'workspaces/[workspaceId]/leads/[requestId]/conversation',
   'workspaces/[workspaceId]/leads/[requestId]/conversations', 'workspaces/[workspaceId]/leads/[requestId]/conversations/[conversationId]',
+  'workspaces/[workspaceId]/leads/[requestId]/tasks/[taskId]/calls',
   'workspaces/[workspaceId]/leads/[requestId]/versions/[versionId]/scene', 'workspaces/[workspaceId]/leads/[requestId]/schemes/[schemeId]/scene',
   'workspaces/[workspaceId]/catalog', 'workspaces/[workspaceId]/models', 'workspaces/[workspaceId]/usage', 'workspaces/[workspaceId]/support-visits',
   'projects/[id]/tasks', 'projects/[id]/tasks/[taskId]', 'projects/[id]/tasks/[taskId]/events', 'projects/[id]/floorplan-imports/[importId]',
@@ -166,6 +167,23 @@ test('entries are audited once per session and listed, with pages, for enterpris
   const again = cookieOf(await auth.api.signInEmail({ body: { email: emails.ops, password }, asResponse: true }));
   assert.equal((await call((await route('workspaces/[workspaceId]/leads')).GET, 'GET', again, { workspaceId: ids.workspaceId })).status, 200);
   assert.equal(await auditCount(), 2);
+});
+
+test('K06-8: 平台支持 reads the call records of a turn, listed in its 访问记录; members and admins are refused', async () => {
+  // A finished lead turn with one tool call record (no model is called in this test).
+  const conversationId = randomUUID(), taskId = randomUUID();
+  await pool.query('INSERT INTO conversations (id, project_id, started_by) VALUES ($1, $2, $3)', [conversationId, ids.id, 'am06-test']);
+  await pool.query(`INSERT INTO design_tasks (id, actor_id, project_id, request_id, request_hash, protocol, status, steps, expected_revision, conversation, conversation_id, turn, attempts)
+    VALUES ($1, 'am06-test', $2, $3, 'h', 'conversation-v1', 'completed', '[]', 1, '{}', $4, 1, 1)`, [taskId, ids.id, randomUUID(), conversationId]);
+  await pool.query(`INSERT INTO agent_steps (task_id, project_id, seq, kind, name, model_seq, tool_call_id, status, input, output, elapsed_ms)
+    VALUES ($1, $2, 1, 'tool', 'check_scheme', 1, 'call-1', 'rejected', '{"name":"x"}', '{"error":"草稿没有铺贴"}', 3)`, [taskId, ids.id]);
+  const calls = await route('workspaces/[workspaceId]/leads/[requestId]/tasks/[taskId]/calls'), params = { workspaceId: ids.workspaceId, requestId: ids.requestId, taskId };
+  const read = await call(calls.GET, 'GET', cookies.ops, params);
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assert.deepEqual(read.body.records.records.map((r: { name: string; note: string }) => [r.name, r.note]), [['check_scheme', '草稿没有铺贴']]);
+  for (const who of ['admin', 'member'] as const) assert.equal((await call(calls.GET, 'GET', cookies[who], params)).code, 'CALL_RECORDS_FORBIDDEN', who);
+  const visits = await call((await route('workspaces/[workspaceId]/support-visits')).GET, 'GET', cookies.admin, { workspaceId: ids.workspaceId });
+  assert.ok(visits.body.visits.some((v: { pages: { path: string }[] }) => v.pages.some(p => p.path === `/w/leads/${ids.requestId}/calls`)), 'the read is in 访问记录');
 });
 
 test('a platform administrator who is not super, and a revoked super administrator, are signed out here', async () => {

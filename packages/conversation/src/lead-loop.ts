@@ -221,7 +221,7 @@ async function runTool(claim: TaskClaim, modelSeq: number, seq: number, call: To
     await appendEvent(client, claim.taskId, 'status', { status: 'running', phase: 'using_tools', tool: call.toolName, result: result.status, generation: claim.generation, intentVersion: intentOf(task) });
     // K06-3: the business step members see, saved with the call record so the process replays in order after a reconnect.
     const step = designStep(call.toolName, call.input, result, world);
-    if (step) await appendEvent(client, claim.taskId, 'step', { ...step, seq, elapsedMs: Math.round(performance.now() - started), generation: claim.generation, intentVersion: intentOf(task) });
+    if (step) await appendEvent(client, claim.taskId, 'step', { ...step, seq, tool: call.toolName, elapsedMs: Math.round(performance.now() - started), generation: claim.generation, intentVersion: intentOf(task) });
   });
 }
 

@@ -22,6 +22,7 @@ import { createMemberRequest, lockedRequest, view } from './service';
 import { publishScheme } from './agent';
 import { listLeadConversations, readLeadConversation, readLeadConversationById, startLeadConversation } from './conversation';
 import { adoptSchemeVersion, readVersionScene, setCover } from './versions';
+import { readCallRecords } from './calls';
 import { runRender } from '../../renders/src/runner';
 import { LocalPrivateFileStore } from '../../files/src/storage';
 import type { CameraShot } from '../../contracts/src/renders';
@@ -194,6 +195,24 @@ test('K06-9: a member frames the cover in 3D; the new still replaces the old onc
   await runRender(next, { store, render: async () => png });
   assert.equal((await customerViews()).find(s => s.id === published.id)!.render!.id, next);
   await assert.rejects(setCover(outsider, workspaceId, lead.id, { operationId: randomUUID(), target: { kind: 'scheme', id: published.id }, shot }), { code: 'NOT_FOUND' });
+});
+
+test('K06-8: call records are 平台支持 only and agree with 处理详情; members, admins and other enterprises are refused', async () => {
+  const open = await conversation(), task = open.turns[0], summary = open.calls[task.id];
+  assert.ok(summary.models >= 2 && summary.tools >= 3, JSON.stringify(summary));
+  const support = { userId: `k068-support-${run}`, support: workspaceId };
+  const { task: turn, records } = await readCallRecords(support, workspaceId, lead.id, task.id);
+  assert.deepEqual([records.filter(r => r.kind === 'model').length, records.filter(r => r.kind === 'tool').length, records.reduce((sum, r) => sum + (r.elapsedMs ?? 0), 0)],
+    [summary.models, summary.tools, summary.ms], '处理详情 counts the same records');
+  const model = records.find(r => r.kind === 'model')!, tool = records.find(r => r.kind === 'tool')!;
+  assert.ok(Array.isArray((model.input as { messages: unknown[] }).messages) && (model.versions as { instructionsVersion: string }).instructionsVersion);
+  assert.ok(model.usage && tool.modelSeq === model.seq && tool.input && turn.turn === 1);
+  // The steps members see name the tool behind each step.
+  assert.ok(open.steps[task.id].some(e => e.data.tool === 'set_tiling'));
+  await assert.rejects(readCallRecords(member, workspaceId, lead.id, task.id), { code: 'CALL_RECORDS_FORBIDDEN' });
+  await assert.rejects(readCallRecords({ userId: support.userId, support: randomUUID() }, workspaceId, lead.id, task.id), { code: 'NOT_FOUND' });
+  await assert.rejects(readCallRecords(outsider, workspaceId, lead.id, task.id), { code: 'NOT_FOUND' });
+  await assert.rejects(readCallRecords(support, workspaceId, lead.id, randomUUID()), { code: 'NOT_FOUND' });
 });
 
 test('adoption is refused after the space changed, for an archived conversation, and for outsiders', async () => {

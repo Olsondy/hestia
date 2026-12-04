@@ -2,7 +2,7 @@ import { ZodError } from 'zod';
 import { DomainError } from '../../../packages/contracts/src/project';
 import { trustedOriginFor } from '../../../packages/identity/src/origins';
 import { accessFor, type Access } from '../../../packages/identity/src/session';
-import { recordSupportRequest } from '../../../packages/platform-admin/src/support';
+import { recordSupportPage, recordSupportRequest } from '../../../packages/platform-admin/src/support';
 import type { Principal } from '../../../packages/workspaces/src/access';
 
 export const readOnlySupport = () => new DomainError('READ_ONLY_SUPPORT', '平台支持为只读访问，不能进行这个操作。', 403);
@@ -36,6 +36,11 @@ export async function supporter(request: Request): Promise<Supported> {
   if (!access.support) throw new DomainError('NOT_SUPPORT', '只有平台支持需要记录访问。', 403);
   await recordSupportRequest(access as Supported);
   return access as Supported;
+}
+/** A read 平台支持 made on the server's side (K06-8: call records), listed in the visit's 访问记录; nothing for members. */
+export async function supportPage(request: Request, path: string) {
+  const access = await caller(request);
+  if (access.support) await recordSupportPage(access as Supported, { path });
 }
 /** State-changing requests must come from the app's own origin: BETTER_AUTH_URL or this request's registered entry domain. */
 export async function sameOrigin(request: Request) {

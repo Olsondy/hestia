@@ -5,7 +5,7 @@ import { DomainError, idSchema } from '../../contracts/src/project';
 import type { TaskEvent, TaskView } from '../../contracts/src/tasks';
 import type { SchemeVersionView } from '../../contracts/src/agent-schemes';
 import { advisoryXactLock, transaction, type Database } from '../../persistence/src/client';
-import { conversations, designTasks, finishRequests, finishSchemes, operations, projects, schemeVersions, taskEvents } from '../../persistence/src/schema';
+import { agentSteps, conversations, designTasks, finishRequests, finishSchemes, operations, projects, schemeVersions, taskEvents } from '../../persistence/src/schema';
 import { actorOf, type Principal } from '../../workspaces/src/access';
 import { restartConversation } from '../../conversation/src/thread';
 import { finishWaitingTurns, taskRow, taskView } from '../../tasks/src/service';
@@ -20,7 +20,10 @@ import { adoptionOf, versionViews } from './versions';
  * lead scheme). K06-6: each turn's design-process steps (replayed `step` events), and whether it is archived (read-only).
  */
 export type LeadConversationView = { id: string; startedAt: string; endedAt: string | null; archived: boolean; turns: TaskView[]; versions: SchemeVersionView[];
-  adopted: { n: number; schemeId: string } | null; steps: Record<string, TaskEvent[]> } | null;
+  adopted: { n: number; schemeId: string } | null; steps: Record<string, TaskEvent[]>;
+  /** K06-8: per turn, how many model and tool calls its call records hold and their total time (处理详情). */
+  calls: Record<string, CallSummary> } | null;
+export type CallSummary = { models: number; tools: number; ms: number };
 /** K06-6: one archived conversation in the history list. */
 export type ConversationSummary = { id: string; title: string; startedAt: string; endedAt: string | null; turns: number; versions: number;
   /** The latest adoption: which version, into which lead scheme (its letter). */
@@ -44,8 +47,12 @@ async function viewOf(client: Parameters<typeof versionViews>[0], tx: Database, 
     .orderBy(taskEvents.taskId, asc(taskEvents.seq)) : [];
   const steps: Record<string, TaskEvent[]> = {};
   for (const e of events) (steps[e.taskId] ??= []).push({ seq: e.seq, taskId: e.taskId, type: 'step', data: e.data as Record<string, unknown>, createdAt: e.createdAt.toISOString() });
+  const counted = rows.length ? await tx.select({ taskId: agentSteps.taskId, models: sql<number>`count(*) filter (where ${agentSteps.kind} = 'model')::int`,
+    tools: sql<number>`count(*) filter (where ${agentSteps.kind} = 'tool')::int`, ms: sql<number>`coalesce(sum(${agentSteps.elapsedMs}), 0)::int` })
+    .from(agentSteps).where(inArray(agentSteps.taskId, rows.map(task => task.id))).groupBy(agentSteps.taskId) : [];
+  const calls = Object.fromEntries(counted.map(({ taskId, ...summary }) => [taskId, summary]));
   return { id: conversation.id, startedAt: conversation.startedAt.toISOString(), endedAt: conversation.archivedAt?.toISOString() ?? null, archived: !!conversation.archivedAt,
-    turns: rows.map(task => taskView(taskRow(task))), versions: await versionViews(client, row, conversation.id), adopted: await adoptionOf(client, conversation.id), steps };
+    turns: rows.map(task => taskView(taskRow(task))), versions: await versionViews(client, row, conversation.id), adopted: await adoptionOf(client, conversation.id), steps, calls };
 }
 async function openView(client: Parameters<typeof versionViews>[0], tx: Database, row: RequestRow): Promise<LeadConversationView> {
   const [open] = await tx.select().from(conversations).where(and(eq(conversations.projectId, row.project_id!), isNull(conversations.archivedAt)));

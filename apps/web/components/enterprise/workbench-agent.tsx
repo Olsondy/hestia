@@ -16,7 +16,8 @@ import { ModelPicker, ModelQuota } from './model-picker';
 import { enterpriseModelsOf } from './workbench-settings';
 import { Note, roProps, useWorkbench } from './workbench-app';
 import { Modal } from './workbench-share';
-import { RunBlock, stepsOf, type StepView } from './workbench-process';
+import { RunBlock, stepsOf, type CallSummary, type StepView } from './workbench-process';
+import { CallRecordsDrawer } from './workbench-calls';
 import { ReplyText } from './reply-text';
 
 // ---------- 工作方案与版本（K06-4） ----------
@@ -109,7 +110,7 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
   /** K06-6: the turn (task id) a scheme was traced to; highlighted and scrolled into view. */ target: string | null }) {
   const { workspace, base } = useWorkbench(), queries = useQueryClient(), project = lead.projectId;
   const leadBase = `/api/workspaces/${workspace.id}/leads/${lead.id}`;
-  const conversation = useConversation(lead);
+  const conversation = useConversation(lead), [records, setRecords] = useState<string | null>(null);
   const turns = conversation.data?.turns ?? [], versions = conversation.data?.versions ?? [], adopted = conversation.data?.adopted ?? null;
   const models = useQuery({ queryKey: ['enterprise-models', workspace.id], queryFn: () => enterpriseModelsOf(workspace.id), staleTime: 30_000 });
   const latest = turns.at(-1);
@@ -199,6 +200,7 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
           : !lines.length && block !== 'none' && <p className="agent-intro">说出客户的要求，Agent 在企业石材库与软装目录内出整体方案（硬装 + 软装）。改了方案就存为工作方案的新版本，客户看不到，由你决定采用哪一版。</p>}
       {lines.map(line => line.role === 'me' ? <div key={line.key} className={`msg msg--me${line.task?.id === target ? ' msg--target' : ''}`}>{line.text}</div>
         : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} version={versionOf(line.task?.conversation?.outcome?.version?.id)} target={line.task?.id === target}
+          calls={line.task ? conversation.data?.calls[line.task.id] : null} onRecords={ro ? setRecords : undefined}
           adopted={adopted} ro={ro} onShow={onShow} onAdopt={onAdopt} steps={line.current ? steps : savedSteps(conversation.data, line.task)} latestN={versions.at(-1)?.n ?? null} onFocus={onFocus}
           onRetry={line.current && line.task?.status === 'failed' && !off ? () => submit(null, line.task!.conversation!.input.message) : undefined}/>)}
       {ro && <Note kind="info" title="平台支持 · 只读">可以查看对话、设计过程与方案版本，不能发送消息、停止、采用或发布。</Note>}
@@ -227,6 +229,7 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
       </form>
       {block !== 'none' && <ModelQuota workspaceId={workspace.id}/>}
     </div>
+    <CallRecordsDrawer lead={lead} taskId={records} onClose={() => setRecords(null)}/>
     <Modal open={asking} onClose={() => setAsking(false)} label="开始新对话">{asking && <>
       <h2>开始新对话？</h2>
       <p>当前对话会归档，不再提供给 Agent，新对话从空白开始。没采用的工作方案版本随旧对话归档，线索方案不受影响。</p>
@@ -237,7 +240,8 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
   </aside>;
 }
 
-export function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, latestN, onFocus, onRetry, archived, target }: { line: Line; model: string | null; version: SchemeVersionView | undefined;
+export function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, latestN, onFocus, onRetry, archived, target, calls, onRecords }: { line: Line; model: string | null; version: SchemeVersionView | undefined;
+  /** K06-8: the turn's call records counted (处理详情); 平台支持 can open them. */ calls?: CallSummary | null; onRecords?: (taskId: string) => void;
   /** K06-6: a turn of an archived conversation — its version can be looked at, never adopted. */ archived?: boolean; target?: boolean;
   adopted: { n: number } | null; ro: boolean; onShow: (id: string) => void; onAdopt: (id: string) => void; steps: StepView[]; latestN: number | null;
   onFocus: (step: StepView, version: number | null) => void; onRetry?: () => void }) {
@@ -250,7 +254,7 @@ export function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, 
     {model && <small className="msg__by">{model}</small>}
     <RunBlock steps={steps} running={running} phase={phase} stopped={stopped} version={version?.n ?? null}
       elapsedMs={running ? null : Date.parse(task.updatedAt) - Date.parse(task.createdAt)}
-      cover={version?.render} onFocus={step => onFocus(step, version?.n ?? null)}/>
+      cover={version?.render} calls={calls} onRecords={onRecords ? () => onRecords(task.id) : undefined} onFocus={step => onFocus(step, version?.n ?? null)}/>
     {line.text && <ReplyText className="msg__text" text={line.text}/>}
     {phase && !steps.length && !running && <ol className="steps"><li className="now">{phase}</li></ol>}
     {conflicts.length > 0 && <ul className="issues">{conflicts.slice(0, 5).map((issue, i) => <li key={i}>{issue.message}</li>)}</ul>}

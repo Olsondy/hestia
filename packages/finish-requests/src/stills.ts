@@ -12,7 +12,8 @@ export function stillView(render: RenderView, customerHref?: string): StillView 
   return { id: render.id, status: render.status, width: render.width, height: render.height, error: render.error, label: render.label, updatedAt: render.updatedAt,
     imageHref: done ? customerHref ?? render.contentHref : null,
     previewHref: preview ? customerHref ? `${customerHref}?size=preview` : render.previewHref : null,
-    trace: customerHref ? null : { snapshotHash: render.snapshotHash, assetVersion: render.assetVersion, rendererVersion: render.rendererVersion } };
+    trace: customerHref ? null : { snapshotHash: render.snapshotHash, assetVersion: render.assetVersion, rendererVersion: render.rendererVersion },
+    camera: 'camera' in render.source ? render.source.camera ?? null : null };
 }
 /**
  * K06-9: the cover a scheme or version shows. A cover a member asked for (`next`) takes over once completed; until then

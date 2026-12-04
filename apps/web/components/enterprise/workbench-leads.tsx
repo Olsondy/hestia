@@ -19,6 +19,7 @@ import { AgentPanel, asScheme, labelOf, letterOf, pending, useConversation, useC
 import { HistoryPanel } from './workbench-history';
 import type { AgentOrigin } from '../../../../packages/contracts/src/finish-requests';
 import { BusyLayer, FocusCard, levelsOf, type Focus, type StepView } from './workbench-process';
+import { CompareBar, CompareStage, compareFocus, type CompareOption } from './workbench-compare';
 
 // ---------- 共用 ----------
 type Stage = 'review' | 'published' | 'confirmed';
@@ -247,6 +248,23 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [process.step?.seq, process.running]);
   const takeOver = () => { if (process.running) setFollowing(false); };
+  // K06-5: compare the stage's scheme (right) with any version or lead scheme (left); 3D first, a split line when the covers match.
+  const [cmpKey, setCmpKey] = useState<string | null>(null), [cmpCard, setCmpCard] = useState(true);
+  const keyOf = (s: Shown) => s.version ? `ver:${s.id}` : `scheme:${s.id}`, nameOf = (s: Shown) => s.version ? `v${s.version.n}` : `方案 ${labelOf(s)}`;
+  const byKey = (key: string): Shown | undefined => { const [kind, id] = key.split(':'); const found = kind === 'ver' ? versions.find(x => x.id === id) : undefined;
+    return found ? asScheme(found) : kind === 'scheme' ? lead.schemes.find(x => x.id === id) : undefined; };
+  const baseKey = (s: Shown | undefined) => { const b = s?.version?.base; if (!b) return null;
+    if (b.kind === 'scheme') return `scheme:${b.schemeId}`; const found = versions.find(x => x.n === b.n); return found ? `ver:${found.id}` : null; };
+  const cmpOptions: CompareOption[] = [...versions.map(x => ({ key: `ver:${x.id}`, label: `v${x.n}` })), ...lead.schemes.map(x => ({ key: `scheme:${x.id}`, label: `方案 ${labelOf(x)}` }))]
+    .filter(option => !scheme || option.key !== keyOf(scheme));
+  const cmpLeft = cmpKey ? byKey(cmpKey) : undefined;
+  const cmp = cmpLeft && scheme && !peeked && view !== 'plan' && cmpLeft.id !== scheme.id ? { left: cmpLeft, right: scheme } : null;
+  const leftScene = useQuery({ queryKey: ['lead-scene', lead.id, cmpLeft?.id, cmpLeft?.revision], enabled: !!cmp && view === '3d' && !!cmpLeft?.render,
+    queryFn: () => get<{ scene: SceneSnapshot }>(`/api/workspaces/${workspace.id}/leads/${lead.id}/${cmpLeft?.version ? `versions/${cmpLeft.id}` : `schemes/${cmpLeft?.id}`}/scene`).then(r => r.scene) });
+  const compare = (left?: string | null) => { const next = left ?? baseKey(scheme) ?? cmpOptions.at(-1)?.key ?? null; if (!next) return;
+    setCmpKey(next); setCmpCard(true); setFocus(null); if (view === 'plan') setView('3d'); };
+  useEffect(() => { if (process.running) setCmpKey(null); }, [process.running]);
+  const cmpFocus = cmp && cmpCard ? compareFocus(lead, cmp.left, cmp.right, nameOf(cmp.left), nameOf(cmp.right)) : null;
   // K06-9: a new version opens on the stage at once in live 3D (drawn by this browser); its stills render in the background.
   // A member who picked 效果图 during the turn keeps it and sees the still being made.
   const [imagePinned, setImagePinned] = useState(false), seenN = useRef<number | null>(null);
@@ -275,12 +293,16 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
   };
 
   return <Shell nav="leads"><section className={`canvas${left ? ' has-left' : ''}${showAgent ? ' has-right' : ''}`}>
-    <div className="stage">{media}{process.running && <BusyLayer step={process.step} count={process.count}/>}</div>
-    {focus && <FocusCard focus={focus} levelName={levelName} levelId={level} plan={catalog.data?.demoVilla.plan} planFinishes={catalog.data?.demoVilla.finishes ?? []}
-      following={following} onFollow={() => { setFollowing(true); const id = process.step?.finishIds[0]; if (levelOfFinish(id)) setLevel(levelOfFinish(id)); }} onClose={() => setFocus(null)}/>}
-    <div className="caption"><b>{scheme ? peeked ? `历史对话 v${peeked.n} · ${scheme.name}` : v ? `工作方案 v${v.n}${olderVersion ? '（历史版本）' : ''} · ${scheme.name}` : `方案 ${labelOf(scheme)} · ${scheme.name}` : '还没有方案'}</b>
+    <div className={`stage${cmp ? ' is-cmp' : ''}`}>{cmp ? <CompareStage left={cmp.left} right={cmp.right} leftLabel={nameOf(cmp.left)} rightLabel={nameOf(cmp.right)}
+      view={view === 'image' ? 'image' : '3d'} leftScene={leftScene.data} rightScene={scene.data} onThreeD={() => setView('3d')}/> : media}
+      {process.running && <BusyLayer step={process.step} count={process.count}/>}</div>
+    {(cmpFocus ?? focus) && <FocusCard focus={(cmpFocus ?? focus)!} levelName={levelName} levelId={level} plan={catalog.data?.demoVilla.plan} planFinishes={catalog.data?.demoVilla.finishes ?? []}
+      following={following} onFollow={() => { setFollowing(true); const id = process.step?.finishIds[0]; if (levelOfFinish(id)) setLevel(levelOfFinish(id)); }}
+      onClose={() => cmpFocus ? setCmpCard(false) : setFocus(null)}/>}
+    {cmp ? <CompareBar options={cmpOptions} leftKey={keyOf(cmp.left)} rightLabel={nameOf(cmp.right)} onPick={key => { setCmpKey(key); setCmpCard(true); }} onExit={() => setCmpKey(null)}/>
+    : <div className="caption"><b>{scheme ? peeked ? `历史对话 v${peeked.n} · ${scheme.name}` : v ? `工作方案 v${v.n}${olderVersion ? '（历史版本）' : ''} · ${scheme.name}` : `方案 ${labelOf(scheme)} · ${scheme.name}` : '还没有方案'}</b>
       {scheme && <span>{peeked ? '只读 · 客户不可见' : hidden ? v ? `客户不可见${adopted?.n === v.n ? ` · 已采用为方案 ${adoptedLetter}` : ''}` : '待审 · 客户不可见' : `修订 ${scheme.revision}${scheme.id === confirmedId ? (reconfirm ? ' · 确认后又调整过' : ' · 客户已确认') : ''}`} · {view === 'image' ? '效果图示意' : view === 'plan' ? '平面图 · 拖动平移' : '拖动旋转'}{coverNote ? ` · ${coverNote}` : ''}</span>}
-      {scheme && <SchemeInfo scheme={scheme} title={`${labelOf(scheme)} · ${scheme.name}`} className="caption__info"/>}</div>
+      {scheme && <SchemeInfo scheme={scheme} title={`${labelOf(scheme)} · ${scheme.name}`} className="caption__info"/>}</div>}
     {left && <aside className="float float--left" aria-label="方案与客户">
       <header className="float__head"><Link className="back" href={`${base}/leads`}><Icon name="back" size={16}/> 线索</Link>
         <h1 className="lead-title">{lead.title}</h1>
@@ -298,6 +320,7 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
         onFocus={(conversationId, step, versionId) => { if (versionId) peekAt(conversationId, versionId); focusStep(step); }}/>
       // The turn starts from what the member looks at; a peeked archived version is not a base, so the current view is sent.
       : <AgentPanel lead={lead} shown={current} onClose={() => setAgent(false)} onShow={showVersion} onAdopt={adopt} onProcess={setProcess} onFocus={lookBack}
+        onCompare={id => { const found = versions.find(x => x.id === id); if (!found) return; showVersion(id); compare(baseKey(asScheme(found))); setView('3d'); }}
         onHistory={view => { setHistory(view); setTarget(null); }} target={target}/>)}
     <ShareDialog lead={lead} open={sharing} onClose={() => setSharing(false)}/>
     <Modal open={!!ask} onClose={() => setAsk(null)} label={ask?.title ?? '确认'}>{ask && <>
@@ -316,6 +339,8 @@ function LeadWorkspace({ lead }: { lead: LeadView }) {
       {v && !peeked && latestN > 1 && <><span className="toolbar__sep"/><div className="segmented segmented--bare" role="radiogroup" aria-label="版本">{versions.slice(-5).map(item =>
         <button key={item.id} role="radio" aria-checked={item.n === v.n} aria-pressed={item.n === v.n} onClick={() => setVer(item.n === latestN ? null : item.n)}
           title={adopted?.n === item.n ? `已采用为方案 ${adoptedLetter}` : undefined}>v{item.n}{adopted?.n === item.n && <i className="ver-dot" aria-label="已采用"/>}</button>)}</div></>}
+      {scheme && !peeked && cmpOptions.length > 0 && view !== 'plan' && !process.running && <button className="tool tool--label" aria-pressed={!!cmp}
+        onClick={() => cmp ? setCmpKey(null) : compare()}><Icon name="layers" size={15} strokeWidth={1.6}/> 对比</button>}
       <span className="toolbar__sep"/>
       <button className="tool tool--label" aria-pressed={showAgent} onClick={toggleAgent} disabled={!!agentBlocked} title={agentBlocked || undefined}><Icon name="spark" size={16} strokeWidth={1.6}/> Agent</button>
     </div>

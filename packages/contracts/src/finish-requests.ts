@@ -24,6 +24,8 @@ export type FinishRequestStatus = 'awaiting_drawing' | 'converting' | 'conversio
 /** `previewHref`: the 1280-wide copy of a wider still (phones, thumbnails); null when the still is 1280 or not done. */
 export type StillView = Pick<RenderView, 'id' | 'status' | 'width' | 'height' | 'error' | 'label' | 'updatedAt'> & {
   imageHref: string | null; previewHref: string | null; trace: Pick<RenderView, 'snapshotHash' | 'assetVersion' | 'rendererVersion'> | null;
+  /** K06-5: the camera the still was shot from (null for stills made before); equal keys can be compared with a split line. */
+  camera: string | null;
 };
 export type FinishSchemeView = {
   id: string; ordinal: number; name: string; summary: string; revision: number; adoptable: boolean;

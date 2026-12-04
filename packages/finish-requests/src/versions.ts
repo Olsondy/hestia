@@ -19,6 +19,7 @@ import { enqueueSchemeRender, enqueueShotRender, renderStatuses } from '../../re
 import { coverIds, coverOf, shownRenderId, stillView } from './stills';
 import type { CameraShot } from '../../contracts/src/renders';
 import { lookupOf, resolveScheme } from './scheme-check';
+import { mm, schemeDifference, tilingLine } from './difference';
 import { MAX_SCHEMES, memberRequest, once, sha } from './agent';
 import { listLeads, requestColumns, type RequestRow } from './service';
 
@@ -31,12 +32,7 @@ type TilingGroup = SchemeDecision['tilings'][number];
 /** The design a turn starts from, as the loop's draft and the model's base scheme see it. */
 export type BaseDesign = { label: string; name: string; summary: string; design: SurfaceDesign; softStyle: SoftStyleReference | null; softChoices: SoftStyleReference[] };
 
-const patterns: Record<Tiling['pattern'], string> = { straight: '直铺', 'running-bond': '工字铺', herringbone: '人字铺', diagonal: '斜铺' };
-const mm = (metres: number) => Math.round(metres * 1000);
-const stoneName = (stones: StoneSpec[], id: string) => (stones.find(stone => stone.id === id)?.name ?? id).replace(/（示意）$/, '');
-/** 「白色细纹大理石 1200×1200 直铺 + 深色金脉石波打线 180」 */
-export const tilingLine = (tiling: Tiling, stones: StoneSpec[]) => `${stoneName(stones, tiling.stoneId)} ${mm(tiling.tile.length)}×${mm(tiling.tile.width)} ${patterns[tiling.pattern]}`
-  + (tiling.border ? ` + ${stoneName(stones, tiling.border.stoneId)}波打线 ${mm(tiling.border.width)}` : '');
+export { tilingLine } from './difference';
 export const versionLabel = (base: VersionBase) => base.kind === 'version' ? `v${base.n}` : `方案 ${String.fromCharCode(64 + base.ordinal)}`;
 
 /** A design's tilings as tool-call groups (one per finish), the shape the loop's draft keeps. */
@@ -53,14 +49,9 @@ const normalized = (design: SurfaceDesign, softStyle: SoftStyleReference | null,
 /** What differs from the base, finish by finish, plus the soft style. */
 export function diffOf(facts: SpatialState['fixedFacts'], styles: SoftStyle[], before: Pick<BaseDesign, 'design' | 'softStyle'> | null,
   after: { design: SurfaceDesign; softStyle: SoftStyleReference }): SchemeDiff {
-  const stones = [...(before?.design.stones ?? []), ...after.design.stones];
-  const line = (design: SurfaceDesign | undefined, id: string) => { const t = design?.tilings.find(item => item.finishId === id); return t ? tilingLine(t, stones) : null; };
-  const ids = [...new Set([...(before?.design.tilings ?? []), ...after.design.tilings].map(t => t.finishId))].sort();
-  const finishes = ids.flatMap(id => { const a = line(before?.design, id), b = line(after.design, id);
-    return a === b ? [] : [{ finishId: id, name: facts.finishes?.find(f => f.id === id)?.name ?? id, before: a, after: b }]; });
   const styleName = (ref: SoftStyleReference | null | undefined) => ref ? styles.find(style => style.id === ref.styleId)?.name ?? ref.styleId : null;
-  const softBefore = styleName(before?.softStyle), softAfter = styleName(after.softStyle);
-  return { finishes, ...(softBefore !== softAfter ? { softStyle: { before: softBefore, after: softAfter } } : {}) };
+  return schemeDifference(id => facts.finishes?.find(f => f.id === id)?.name ?? id, before ? { design: before.design, softStyle: styleName(before.softStyle) } : null,
+    { design: after.design, softStyle: styleName(after.softStyle) });
 }
 
 /** The base of a turn: a version of this conversation, a lead scheme as it is now, or null for the blank space. */

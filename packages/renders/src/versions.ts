@@ -23,7 +23,7 @@ export async function renderVersions() {
   const assetVersion = await sourceHash([...catalogFiles,
     'example/prototypes/projects/src/sample/model.js', 'example/prototypes/projects/src/sample/soft-styles.js',
     'example/prototypes/projects/src/sample/textures.js']);
-  const rendererCode = await sourceHash([...sceneFiles, 'packages/contracts/src/scene.ts', 'packages/contracts/src/catalog.ts', 'packages/contracts/src/styles.ts', 'packages/styles/src/catalog.ts', 'packages/renders/src/image.ts', 'packages/renders/src/label.ts']);
+  const rendererCode = await sourceHash([...sceneFiles, 'packages/contracts/src/scene.ts', 'packages/contracts/src/catalog.ts', 'packages/contracts/src/styles.ts', 'packages/styles/src/catalog.ts', 'packages/renders/src/image.ts', 'packages/renders/src/label.ts', 'packages/renders/src/shots.ts']);
   const manifest = JSON.parse(await readFile(repositoryFile('package.json'), 'utf8'));
   const three = JSON.parse(await readFile(repositoryFile('node_modules/three/package.json'), 'utf8')).version;
   return { assetVersion, rendererVersion: hash({ format: 'hestia-static-v1', rendererCode,

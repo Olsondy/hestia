@@ -14,6 +14,7 @@ import { enqueueRender } from './queue';
 import { hash, bytesHash, renderVersions } from './versions';
 import { artifactLabel } from './label';
 import { renderOutput } from './output';
+import { cameraKey } from './shots';
 
 export type RenderRow = typeof projectRenders.$inferSelect & { source: RenderSource; snapshot: SceneSnapshot; scale: RenderView['scale'];
   status: RenderView['status']; error: RenderView['error']; output: RenderOutput | null };
@@ -92,9 +93,10 @@ type SchemeRenderInput = { projectId: string; actorId: string; projectRevision: 
  */
 export async function enqueueSchemeRender(client: PoolClient, input: SchemeRenderInput, queue?: PgBoss): Promise<string> {
   const versions = await renderVersions(), state = input.state, output = renderOutput();
-  const source: RenderSource = { kind: input.kind ?? 'scheme', ...input.scheme, ...input.shot ? { shot: input.shot } : {},
-    projectRevision: input.projectRevision, fixedFactsId: state.fixedFacts.id, fixedFactsRevision: state.fixedFacts.revision };
-  const label = `${input.label}　|　${artifactLabel(source, state.scale, state.synthetic).split('　|　')[1]}`, scene = toScene(state, label);
+  const base = { kind: input.kind ?? 'scheme', ...input.scheme, ...input.shot ? { shot: input.shot } : {},
+    projectRevision: input.projectRevision, fixedFactsId: state.fixedFacts.id, fixedFactsRevision: state.fixedFacts.revision } as const;
+  const label = `${input.label}　|　${artifactLabel(base, state.scale, state.synthetic).split('　|　')[1]}`, scene = toScene(state, label);
+  const source: RenderSource = { ...base, camera: cameraKey(scene, input.shot) };
   const snapshotHash = hash({ scene, source, scale: state.scale, synthetic: state.synthetic }), renderId = randomUUID(), requestId = randomUUID();
   await orm(client).insert(projectRenders).values({ id: renderId, actorId: input.actorId, projectId: input.projectId, requestId,
     requestHash: hash({ kind: 'scheme-render', ...input.scheme, snapshotHash }), source, snapshot: scene, snapshotHash,
@@ -111,7 +113,7 @@ export async function enqueueShotRender(client: PoolClient, input: { fromRenderI
   const tx = orm(client), versions = await renderVersions();
   const [from] = await tx.select().from(projectRenders).where(and(eq(projectRenders.id, input.fromRenderId), eq(projectRenders.projectId, input.projectId))) as RenderRow[];
   if (!from || (from.source.kind !== 'scheme' && from.source.kind !== 'scheme-candidate')) throw notFound();
-  const source: RenderSource = { ...from.source, shot: input.shot }, renderId = randomUUID();
+  const source: RenderSource = { ...from.source, shot: input.shot, camera: cameraKey(from.snapshot, input.shot) }, renderId = randomUUID();
   const snapshotHash = hash({ scene: from.snapshot, source, scale: from.scale, synthetic: from.synthetic });
   await tx.insert(projectRenders).values({ id: renderId, actorId: input.actorId, projectId: input.projectId, requestId: randomUUID(),
     requestHash: hash({ kind: 'scheme-shot', from: from.id, snapshotHash }), source, snapshot: from.snapshot, snapshotHash,

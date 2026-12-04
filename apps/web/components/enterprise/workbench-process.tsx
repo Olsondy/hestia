@@ -13,7 +13,8 @@ export type StepView = { seq: number; kind: 'understand' | 'select' | 'tile' | '
   tools?: string[];
   picks?: { mark: 'ok' | 'no'; stoneId?: string; name: string; reason: string }[] };
 /** What the canvas shows about a step: live while the Agent works on it, or a member looking back at one. */
-export type Focus = { finishIds: string[]; title: string; summary: string; live: boolean };
+export type Focus = { finishIds: string[]; title: string; summary: string; live: boolean;
+  /** K06-5: the small line above the title (the comparison's difference card). */ kicker?: string };
 
 /** The current generation's steps, in order; consecutive stone searches and choices are one 「选石材」 step. */
 export function stepsOf(events: TaskEvent[], generation: number | undefined): StepView[] {
@@ -109,7 +110,7 @@ export function FocusCard({ focus, levelName, levelId, plan, planFinishes, follo
   const drawable = !!plan && focus.finishIds.length > 0 && focus.finishIds.every(id => planFinishes.some(f => f.id === id));
   return <div className={`agent-focus${focus.live ? ' is-live' : ''}`} role="status">
     {drawable && <div className="agent-focus__plan plan-box"><PlanDrawing plan={plan!} finishes={planFinishes} levelId={levelId} selected={focus.finishIds} small/></div>}
-    <div className="agent-focus__text"><small>{focus.live ? `Agent 正在 · ${levelName}` : `回看 · ${levelName}`}</small><b>{focus.title}</b><span>{focus.summary}</span>
+    <div className="agent-focus__text"><small>{focus.kicker ?? (focus.live ? `Agent 正在 · ${levelName}` : `回看 · ${levelName}`)}</small><b>{focus.title}</b><span>{focus.summary}</span>
       {focus.live && (following ? <em>画面跟随中 · 切换楼层或视图即停止跟随</em> : <button type="button" className="text-link" onClick={onFollow}>跟随 Agent</button>)}</div>
     {!focus.live && <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭回看"><Icon name="close" size={14}/></button>}
   </div>;

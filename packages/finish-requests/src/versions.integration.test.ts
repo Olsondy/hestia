@@ -115,6 +115,7 @@ test('a turn that changes the scheme makes v1 with a queued render; the space an
   const { rows: [render] } = await pool.query("SELECT source->>'kind' AS kind, source->'shot' AS shot, output FROM project_renders WHERE id=$1", [v1.render!.id]);
   assert.deepEqual([render.kind, render.shot, render.output], ['scheme-candidate', null, { quality: 'ultra', width: 2560, format: 'webp' }],
     'K06-9: one still from the default shot, its output settings recorded');
+  assert.match(v1.render!.camera ?? '', /^preset:interior-/, 'K06-5: the default camera key, for the split-line comparison');
   assert.deepEqual([await revision(), (await customerSchemes()).length], [before, schemesBefore]);
   assert.ok((await readVersionScene(member, workspaceId, lead.id, v1.id)).rooms.length > 0);
   await assert.rejects(readVersionScene(outsider, workspaceId, lead.id, v1.id), { code: 'NOT_FOUND' });
@@ -183,6 +184,7 @@ test('K06-9: a member frames the cover in 3D; the new still replaces the old onc
   await runRender(now.nextCover!.id, { store, render: async (...args) => { assert.deepEqual(args[4]?.shot, shot); return png; } });
   now = (await conversation()).versions[0];
   assert.equal(now.nextCover, null); assert.notEqual(now.render?.id, before, 'the framed still is the cover once done');
+  assert.match(now.render?.camera ?? '', /^shot:/, 'K06-5: a framed cover no longer shares the default camera');
   // Adopting the version renders the lead scheme from the same camera and keeps it for later revisions.
   const adopted = (await adopt(v1.id)).schemes.find(s => s.pendingReview)!;
   const { rows: [scheme] } = await pool.query("SELECT s.cover_shot, r.source->'shot' AS shot FROM finish_schemes s JOIN project_renders r ON r.id = s.render_id WHERE s.id=$1", [adopted.id]);

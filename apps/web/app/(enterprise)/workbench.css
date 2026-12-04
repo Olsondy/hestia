@@ -680,3 +680,29 @@ dialog.drawer::backdrop{background:#0c0c0e40}
 .calls__block summary small{color:var(--c-ink-2)}
 .calls__block summary .text-link{margin-left:auto}
 .calls__block pre{max-height:360px;overflow:auto;margin:0;padding:8px 10px 10px;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+
+/* K06-5 方案对比 (workbench-compare.tsx), from the prototype: split line over two covers, synced 3D split. */
+.cmp{position:absolute;inset:0;cursor:ew-resize;touch-action:none}
+.cmp__img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;user-select:none;-webkit-user-drag:none}
+.cmp__left{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.cmp__line{position:absolute;top:0;bottom:0;left:var(--split);width:2px;margin-left:-1px;background:var(--c-surface);box-shadow:0 0 0 1px #0000001f}
+.cmp__handle{position:absolute;top:50%;left:50%;width:36px;height:36px;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%;background:var(--c-surface);box-shadow:var(--e-pop);color:var(--c-ink);cursor:ew-resize}
+.cmp__handle svg{transform:scaleX(-1);margin-right:-6px}
+.cmp__handle:after{content:'';position:absolute;width:14px;height:14px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M9 6l6 6-6 6'/%3E%3C/svg%3E") center/contain no-repeat;margin-left:12px}
+.cmp__tag{position:absolute;top:72px;padding:4px 10px;border-radius:var(--r-pill);background:var(--c-surface);box-shadow:var(--e-pop);font:var(--t-small);white-space:nowrap;pointer-events:none}
+.cmp__tag--l{left:var(--split);transform:translateX(calc(-100% - 12px))}
+.cmp__tag--r{left:var(--split);transform:translateX(12px)}
+.cmp3d{position:absolute;top:64px;bottom:68px;left:16px;right:16px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.canvas.has-left .cmp3d{left:calc(var(--panel-l) + 32px)}
+.canvas.has-right .cmp3d{right:calc(var(--panel-r) + 32px)}
+.cmp3d__pane{position:relative;overflow:hidden;border-radius:var(--r-lg);background:var(--c-canvas)}
+.cmp3d__pane .stage__3d{position:absolute;inset:0}
+.cmp3d__pane .cmp__tag{top:10px;left:10px}
+.caption.cmp-bar{max-width:min(760px,calc(100% - 32px));overflow:visible;align-items:center;gap:8px;padding:6px 8px 6px 14px}
+.cmp-bar__opts{display:flex;gap:4px;flex-wrap:wrap}
+.cmp-bar .chip{height:26px;padding:0 10px;font-size:12px}
+.cmp-bar .chip[aria-checked=true]{background:var(--c-ink);color:var(--c-bg);box-shadow:none}
+.cmp-bar__vs{font:var(--t-small);color:var(--c-ink-2)}
+.cmp-bar .text-link{font-size:12px;margin-left:4px}
+.cmp3d__pane .stage__tools{top:10px;right:10px}
+.canvas.has-right .cmp3d__pane .stage__tools{right:10px}

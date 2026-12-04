@@ -23,7 +23,9 @@ export const cameraShotSchema = z.object({
 }).strict();
 export type CameraShot = z.infer<typeof cameraShotSchema>;
 /** `shot`: a member-framed cover camera (K06-9); without it the still uses the default eye-level shot. */
-export type SchemeRenderSource = { kind: 'scheme' | 'scheme-candidate'; schemeId: string; revision: number; shot?: CameraShot };
+export type SchemeRenderSource = { kind: 'scheme' | 'scheme-candidate'; schemeId: string; revision: number; shot?: CameraShot;
+  /** K06-5: the camera key (framed shot or default preset); stills with the same key can be compared with a split line. */
+  camera?: string };
 /** K06-9: output settings frozen with the job (from configuration); a wider still also gets a 1280-wide preview copy. */
 export type RenderOutput = { quality: 'low' | 'medium' | 'high' | 'ultra'; width: 1280 | 1920 | 2560 | 3840; format: 'webp' };
 export type RenderSource = (z.infer<typeof renderSourceSchema> | SchemeRenderSource) & { projectRevision: number; fixedFactsId: string; fixedFactsRevision: number };

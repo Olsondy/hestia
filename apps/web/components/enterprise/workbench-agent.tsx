@@ -104,7 +104,8 @@ export const savedSteps = (view: LeadConversationView | undefined, task: TaskVie
 
 /** What the canvas needs from a running turn (K06-3): whether it runs, its current step and how many steps so far. */
 export type Process = { running: boolean; step: StepView | null; count: number };
-export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, onFocus, onHistory, target }: { lead: LeadView; shown: Shown | undefined; onClose: () => void;
+export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, onFocus, onHistory, target, onCompare }: { lead: LeadView; shown: Shown | undefined; onClose: () => void;
+  /** K06-5: compare a version with the version or scheme it was based on. */ onCompare?: (versionId: string) => void;
   onShow: (versionId: string) => void; onAdopt: (versionId: string) => void; onProcess: (process: Process) => void; onFocus: (step: StepView, version: number | null) => void;
   /** K06-6: open the history list, or one archived conversation. */ onHistory: (view: 'list' | string) => void;
   /** K06-6: the turn (task id) a scheme was traced to; highlighted and scrolled into view. */ target: string | null }) {
@@ -201,7 +202,7 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
       {lines.map(line => line.role === 'me' ? <div key={line.key} className={`msg msg--me${line.task?.id === target ? ' msg--target' : ''}`}>{line.text}</div>
         : <AgentLine key={line.key} line={line} model={line.task ? modelName(line.task) : null} version={versionOf(line.task?.conversation?.outcome?.version?.id)} target={line.task?.id === target}
           calls={line.task ? conversation.data?.calls[line.task.id] : null} onRecords={ro ? setRecords : undefined}
-          adopted={adopted} ro={ro} onShow={onShow} onAdopt={onAdopt} steps={line.current ? steps : savedSteps(conversation.data, line.task)} latestN={versions.at(-1)?.n ?? null} onFocus={onFocus}
+          adopted={adopted} ro={ro} onShow={onShow} onAdopt={onAdopt} onCompare={onCompare} steps={line.current ? steps : savedSteps(conversation.data, line.task)} latestN={versions.at(-1)?.n ?? null} onFocus={onFocus}
           onRetry={line.current && line.task?.status === 'failed' && !off ? () => submit(null, line.task!.conversation!.input.message) : undefined}/>)}
       {ro && <Note kind="info" title="平台支持 · 只读">可以查看对话、设计过程与方案版本，不能发送消息、停止、采用或发布。</Note>}
       {block === 'none' && <Note kind="hint" title="未开通">本企业还没有可用的模型，Agent 暂时不能出方案，不会模拟结果。{ro ? '模型在平台后台分配。' : workspace.role === 'admin'
@@ -240,7 +241,8 @@ export function AgentPanel({ lead, shown, onClose, onShow, onAdopt, onProcess, o
   </aside>;
 }
 
-export function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, latestN, onFocus, onRetry, archived, target, calls, onRecords }: { line: Line; model: string | null; version: SchemeVersionView | undefined;
+export function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, steps, latestN, onFocus, onRetry, archived, target, calls, onRecords, onCompare }: { line: Line; model: string | null; version: SchemeVersionView | undefined;
+  onCompare?: (versionId: string) => void;
   /** K06-8: the turn's call records counted (处理详情); 平台支持 can open them. */ calls?: CallSummary | null; onRecords?: (taskId: string) => void;
   /** K06-6: a turn of an archived conversation — its version can be looked at, never adopted. */ archived?: boolean; target?: boolean;
   adopted: { n: number } | null; ro: boolean; onShow: (id: string) => void; onAdopt: (id: string) => void; steps: StepView[]; latestN: number | null;
@@ -264,6 +266,8 @@ export function AgentLine({ line, model, version, adopted, ro, onShow, onAdopt, 
       // Under the reply only when there is something to say: a change that made no version ("结果和 v1 相同"), or a stop.
       : !running && note && <small className="msg__meta">{note}</small>}
     {version && <span className="msg__acts"><button className="btn btn--secondary btn--sm" onClick={() => onShow(version.id)}>查看 v{version.n}</button>
+      {!archived && version.base && onCompare && <button className="btn btn--secondary btn--sm" onClick={() => onCompare(version.id)}>
+        和{version.base.kind === 'version' ? ` v${version.base.n} ` : `方案 ${String.fromCharCode(64 + version.base.ordinal)}`}对比</button>}
       {!archived && adopted?.n !== version.n && <button className="btn btn--secondary btn--sm" disabled={ro || version.stale} {...roProps(ro)} onClick={() => onAdopt(version.id)}>采用 v{version.n}</button>}</span>}
   </div>;
 }
